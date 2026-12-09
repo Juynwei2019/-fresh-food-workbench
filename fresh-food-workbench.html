@@ -24,6 +24,7 @@ const $ = id => document.getElementById(id);
 const KEY = 'fresh-food-workbench.v1';
 const SCALE = 10000;
 const LINES = ['A','B','C'];
+const SUPPLIERS = ['台灣良米','禾田米業','安心肉品','日和食品','晨鮮農產'];
 const STORES = ['中山門市','松江門市','站前門市'];
 const TYPES = ['成品','半成品','原料','包材'];
 const pages = {
@@ -71,7 +72,10 @@ function base() {
  };
 }
 function receipt(db, entry, time=Date.now()) {
- const {code,batch,vendor,expiry,qty} = entry;
+ const {code,vendor,expiry,qty} = entry;
+ const date=taiDate(time).replaceAll('-','');
+ const prefix='LOT-'+date;
+ const batch=entry.batch||sequence(db.lots.filter(l=>l.batch.startsWith(prefix+'-')&&/^\d{3,12}$/.test(l.batch.slice(prefix.length+1))),'batch',prefix);
  assert(db.items.some(i=>i.code===code&&i.type==='原料'),'請選擇原料。');
  assert(batch && vendor,'請填寫供應商批號與供應商名稱。');
  assert(/^\d{4}-\d{2}-\d{2}$/.test(expiry),'請填寫有效效期。');
@@ -81,7 +85,7 @@ function receipt(db, entry, time=Date.now()) {
  if (!lot) { lot={key,code,batch,vendor,expiry,warehouse:0,lines:{}}; db.lots.push(lot); }
  assert(lot.expiry===expiry,'同品項、批號及供應商的效期必須一致，原效期為 '+lot.expiry+'。');
  lot.warehouse=add(lot.warehouse,qty);
- db.receipts.push({key,qty,time,id:sequence(db.receipts,'id','RCV-'+taiDate(time).replaceAll('-',''))});
+ db.receipts.push({key,qty,time,id:sequence(db.receipts,'id','RCV-'+date)});
  return db.receipts.at(-1);
 }
 function issue(db,key,line,qty,time=Date.now()) {
@@ -346,12 +350,33 @@ function receiptRows(records,includeLot=false) {
 function receiveView() {
  return panel(form('receiveForm',
   field('原料',select('code',choices('原料',''),'required'))+
-  field('供應商批號',input('batch','','required'))+
-  field('供應商名稱',input('vendor','','required'))+
+  field('供應商批號',input('batch','','placeholder="留空時自動產生" aria-describedby="receiptBatchHint"')+
+   '<small id="receiptBatchHint" class="muted">有送貨單批號時，可直接輸入原批號。</small>')+
+  field('供應商名稱',select('supplier',options([['','請選擇'],...SUPPLIERS.map(name=>[name,name]),['other','其他供應商']],''),'required'))+
+  '<div id="otherSupplier" hidden>'+field('其他供應商名稱',input('vendor'))+'</div>'+
   field('效期',input('expiry','','type="date" required'))+
   field('收貨數量',input('qty','','inputmode="decimal" required')),'儲存收貨'))+
-  panel('<h2>原料庫存</h2>'+table(['原料','供應商批號','供應商','效期','庫存'],[...data.lots].sort(ordered).map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry),qtyText(l.code,l.warehouse/SCALE)])))+
-  panel('<h2>收貨紀錄</h2>'+receiptRows([...data.receipts].reverse(),true));
+  receiptLookup('warehouse','原料庫存','搜尋品名、品號、批號或供應商')+
+  receiptLookup('receipts','收貨紀錄','搜尋收貨單號、品名、品號、批號或供應商');
+}
+function receiptLookup(kind,title,hint) {
+ return details(title,'<div class="fields">'+field(hint,input('q','','type="search" data-receipt-filter="'+kind+'"'))+
+  '</div><div id="'+kind+'Lookup">'+receiptLookupRows(kind,'')+'</div>',true);
+}
+function receiptLookupRows(kind,query) {
+ const search=fold(query.trim());
+ const matches=(lot,extra='')=>[lot.code,item(data,lot.code)?.name,lot.batch,lot.vendor,extra]
+  .some(value=>fold(value||'').includes(search));
+ if(kind==='warehouse') {
+  const lots=data.lots.filter(lot=>matches(lot)).sort(ordered);
+  if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料庫存。</p>';
+  return table(['原料','供應商批號','供應商','效期','庫存'],lots.map(lot=>
+   [esc(label(data,lot.code)),esc(lot.batch),esc(lot.vendor),esc(lot.expiry),qtyText(lot.code,lot.warehouse/SCALE)]));
+ }
+ const lots=new Map(data.lots.map(lot=>[lot.key,lot]));
+ const records=[...data.receipts].reverse().filter(record=>matches(lots.get(record.key),record.id));
+ if(search&&!records.length) return '<p class="muted">找不到符合條件的收貨紀錄。</p>';
+ return receiptRows(records,true);
 }
 function eligible(code) {
  return data.lots.filter(l=>l.code===code&&l.warehouse>0&&usable(l)).sort(ordered);
@@ -627,6 +652,7 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(f?.id==='receiveForm'&&el.name==='supplier') $('otherSupplier').hidden=el.value!=='other';
  if(el.id==='boardPeriod') {boardPeriod=el.value;refreshBoard();}
  if(f?.id==='issueForm'&&(el.name==='code'||el.name==='line')) {
   const gap=issueDraft?.gap;
@@ -651,6 +677,10 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
+ if(el.dataset.receiptFilter) {
+  const kind=el.dataset.receiptFilter;
+  $(kind+'Lookup').innerHTML=receiptLookupRows(kind,el.value);
+ }
  if(el.form?.id==='planForm') {setPlan(el.form);showPlanResult();message('');}
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
  if(el.id==='stockQuery') {stockQuery=el.value.trim();$('stockResults').innerHTML=stockResults();}
@@ -665,9 +695,17 @@ document.addEventListener('submit',async event=>{
   switch(form.id) {
    case 'receiveForm': {
     assert(form.elements.expiry.validity.valid,'請填寫有效效期。');
-    const entry={code:val('code'),batch:val('batch'),vendor:val('vendor'),expiry:val('expiry'),qty:units(val('qty'))};
+    const vendor=val('supplier')==='other'?val('vendor'):val('supplier');
+    const entry={code:val('code'),batch:val('batch'),vendor,expiry:val('expiry'),qty:units(val('qty'))};
     const r=await commit(db=>receipt(db,entry));
-    render();message('收貨已儲存，收貨單號 '+r.id);break;
+    const lot=data.lots.find(l=>l.key===r.key);
+    form.reset();
+    $('otherSupplier').hidden=true;
+    for(const filter of document.querySelectorAll('[data-receipt-filter]')) {
+     const kind=filter.dataset.receiptFilter;
+     $(kind+'Lookup').innerHTML=receiptLookupRows(kind,filter.value);
+    }
+    message('收貨已儲存，收貨單號 '+r.id+'，供應商批號 '+lot.batch);break;
    }
    case 'issueForm': {
     const returnToPlan=Boolean(issueDraft?.gap);
