@@ -6,6 +6,8 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7f4;color:#1c3028;font:15px/1.6 system-ui,"Microsoft JhengHei",sans-serif}button,input,select{font:inherit}button,select,summary{cursor:pointer}button{border:1px solid #cddbd1;border-radius:9px;background:white;color:#234735;padding:9px 15px;font-weight:650}button:hover{background:#ebf5ed}button:disabled{opacity:.5;cursor:default}.primary{background:#237451;color:white;border-color:#237451}.primary:hover{background:#195d40}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #55a983;outline-offset:2px}.layout{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}aside{background:#142e24;color:#c5dbce;padding:28px 19px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:11px;color:white;font-size:17px;font-weight:800}.brand b,.icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:11px;background:#bce5c8;color:#164d34;font-size:21px}.brand small{display:block;color:#9bb9a9;font-size:11px;letter-spacing:.12em}.nav-title{margin:0 10px 7px;color:#a4beaf;font-size:11px;letter-spacing:.16em}nav{display:grid;gap:4px}nav button{display:flex;align-items:center;gap:12px;text-align:left;background:transparent;color:#d7e8dd;border:0}nav button:hover,nav button[aria-current]{background:#2e5241;color:white}nav button span{width:20px;text-align:center;color:#ade0bb}.modebox{margin-top:auto;border-top:1px solid #3c584b;padding-top:17px;font-size:13px}.modebox button{margin-top:9px;width:100%}.top{background:white;border-bottom:1px solid #dfe7df;padding:15px clamp(16px,4vw,50px);display:flex;align-items:center;justify-content:space-between;gap:10px}.pill{display:inline-block;border-radius:99px;background:#e6f4e9;color:#216546;padding:3px 10px;font-size:13px;font-weight:750}.demo{background:#fff0c5;color:#704702}.content{max-width:1440px;margin:auto;padding:32px clamp(16px,4vw,50px) 60px}.hero{padding:clamp(23px,4vw,44px);border-radius:20px;background:radial-gradient(ellipse at 100% 0%,#36785d,transparent 65%),#163c2d;color:white;position:relative;overflow:hidden}.hero p{color:#d3e8dc;margin-bottom:0}.hero .eyebrow{color:#a0d5b5}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.15em}h1,h2,h3,p{margin-top:0}h1{font-size:clamp(28px,4vw,44px);line-height:1.2;letter-spacing:-.035em;margin-bottom:13px}h2{font-size:21px;margin-bottom:13px}h3{font-size:17px;margin-bottom:8px}.section{margin-top:28px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}.grid.support{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{text-align:left;min-height:148px;padding:17px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:14px;border-color:#dfe8df}.tile strong{font-size:17px}.tile small,.muted{color:#596e62;font-weight:400}.tile .icon{background:#e8f4e9;width:36px;height:36px}.tile .arrow{margin-top:auto;color:#327151;font-size:13px}.panel,details.record{background:white;border:1px solid #dfe8df;border-radius:14px;padding:18px;margin:0 0 15px}.panel>h2:last-child{margin-bottom:0}.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.spread{justify-content:space-between}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-bottom:15px}label{display:grid;gap:5px;font-weight:650;min-width:0}input,select{width:100%;min-width:0;border:1px solid #cbd9cf;border-radius:8px;padding:9px 10px;background:white;color:#193329}label.inline{display:flex;align-items:center;gap:6px}input[type=checkbox]{width:auto}.message:empty{display:none}.message{border-radius:9px;padding:10px 13px;background:#ecf7ef;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}.message.error{background:#fff0df;color:#842d18}.message button{margin:5px 6px 0 0}table{width:100%;border-collapse:collapse;text-align:left;table-layout:auto}th,td{padding:10px;border-bottom:1px solid #e3ebe4;overflow-wrap:anywhere}th{background:#edf4ee;font-size:13px}td{vertical-align:top}summary{font-weight:750;overflow-wrap:anywhere}details[open]>summary{margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}.metrics div{background:#edf4ee;border-radius:10px;padding:10px;overflow-wrap:anywhere}.metrics strong{display:block;font-size:19px}.lot{font-weight:750;overflow-wrap:anywhere}.short{color:#943712;font-weight:750}.bomrow{grid-template-columns:2fr 1fr 1fr auto;align-items:end}.bomrow button{margin-bottom:0}footer{margin-top:30px;border-top:1px solid #dce6dd;padding-top:12px}
 @media(max-width:1050px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:205px minmax(0,1fr)}}@media(max-width:760px){.layout{display:block}aside{padding:12px;gap:9px}.brand b{width:32px;height:32px}.brand small,.nav-title{display:none}nav{display:flex;flex-wrap:wrap;gap:3px}nav button{padding:5px 8px;font-size:13px}nav button span{display:none}.modebox{padding-top:7px;display:flex;align-items:center;gap:10px}.modebox button{width:auto;margin:0;padding:5px 10px}.content{padding-top:20px}.fields,.bomrow{grid-template-columns:1fr}.grid.support{grid-template-columns:1fr}.tile{min-height:120px;padding:12px}.panel,details.record{padding:12px}table,tbody{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tr{display:block;border:1px solid #dfe8df;border-radius:9px;margin:8px 0;padding:6px 9px}td{display:grid;grid-template-columns:minmax(72px,30%) minmax(0,1fr);gap:8px;padding:4px 0;border:0}td::before{content:attr(data-label);font-weight:650;color:#4b6457}.metrics{font-size:13px}}
+.board-toolbar{margin-bottom:16px}.board-toolbar label{min-width:155px}.board-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.board-stat{margin:0;overflow-wrap:anywhere;border-top:3px solid #237451}.board-stat strong{display:block;font-size:clamp(20px,3vw,29px);line-height:1.25;margin:5px 0}.board-stat small{color:#596e62}.board-expired{color:#943712;font-weight:750}
+@media(max-width:760px){.board-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.board-stat{padding:10px}}
 </style>
 <div class="layout">
 <aside>
@@ -25,7 +27,7 @@ const LINES = ['A','B','C'];
 const STORES = ['中山門市','松江門市','站前門市'];
 const TYPES = ['成品','半成品','原料','包材'];
 const pages = {
- home:['作業首頁','⌂'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
+ home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
  ship:['成品出貨','↗'], trace:['批號追溯','⌕'], stock:['線邊庫存','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -208,6 +210,7 @@ try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
 let demonstration=false, page='home', busy=false;
 let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview=null;
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='fg', traceBatch='', traceCode='', traceRun=false;
+let boardPeriod='today';
 let stockLine='A', stockQuery='', stockFilter='all', editing='', bomEditing='';
 async function commit(change) {
  assert(!busy,'已有作業正在儲存，請稍候。');
@@ -264,21 +267,75 @@ const lotName=l=>l.batch+' · '+l.vendor;
 const qtyText=(code,qty)=>esc(amount(data,code,qty));
 function render() {
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
- $('mainNav').innerHTML=nav(['home','receive','issue','plan','ship']);
+ $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
  $('supportNav').innerHTML=nav(['trace','stock','items','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,stock:stockView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,stock:stockView,items:itemsView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
 function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
- '<section class="section"><h2>日常作業</h2><div class="grid">'+tile('receive','登錄供應商批號與效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
+ '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄供應商批號與效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
  '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('trace','查成品來源或原料流向','查詢 →')+tile('stock','查詢 A、B、C 線庫存與異動','查庫存 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
+}
+function boardView() {
+ return '<div class="row spread board-toolbar">'+
+ field('統計期間',select('period',options([['today','今天'],['week','近 7 天'],['all','全部紀錄']],boardPeriod),'id="boardPeriod"'))+
+ button('重新整理','data-refresh-board')+'</div><div id="boardResults">'+boardResults()+'</div>';
+}
+function boardResults() {
+ const today=taiDate();
+ const shiftDate=days=>new Date(Date.parse(today)+days*86400000).toISOString().slice(0,10);
+ const start=boardPeriod==='week'?shiftDate(-6):today;
+ const inPeriod=record=>{
+  if(boardPeriod==='all') return true;
+  const day=taiDate(record.time);
+  return day>=start&&day<=today;
+ };
+ const jobs=data.jobs.filter(inPeriod);
+ const receipts=data.receipts.filter(inPeriod);
+ const issues=data.issues.filter(inPeriod);
+ const shipments=data.shipments.filter(inPeriod);
+ const jobsByBatch=new Map(data.jobs.map(job=>[job.batch,job]));
+ const pending=data.jobs.map(job=>({...job,remaining:available(data,job)})).filter(job=>job.remaining>0).reverse();
+ const expiryLimit=shiftDate(7);
+ const stockOnHand=lot=>lot.warehouse>0||LINES.some(line=>lineQty(lot,line)>0);
+ const closeLots=data.lots.filter(lot=>stockOnHand(lot)&&lot.expiry<=expiryLimit).sort(ordered);
+ const finishedQty=rows=>rows.length?sumUnits(rows,r=>r.code,r=>r.qty):dash;
+ const shippedQty=rows=>rows.length?sumUnits(rows,r=>jobsByBatch.get(r.batch).code,r=>r.qty):dash;
+ const stats=[
+  ['收貨',num(receipts.length)+' 筆','收貨單'],
+  ['領料入線',num(issues.length)+' 筆','領料紀錄'],
+  ['完工',finishedQty(jobs),num(jobs.length)+' 批完工'],
+  ['出貨',shippedQty(shipments),num(shipments.length)+' 張出貨單']
+ ];
+ return '<p class="muted">'+esc(boardPeriod==='all'?'全部紀錄 · 台灣時間':start===today?today+' · 台灣時間':start+' 至 '+today+' · 台灣時間')+'</p>'+
+ '<div class="board-stats">'+stats.map(([heading,value,note])=>'<section class="panel board-stat"><h2>'+heading+'</h2><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></section>').join('')+'</div>'+
+ panel('<h2>各產線進度</h2>'+table(['產線','期間領料','期間完工','期間出貨','目前有效線邊批次','作業'],LINES.map(line=>{
+  const lineJobs=jobs.filter(job=>job.line===line);
+  const lineShipments=shipments.filter(record=>jobsByBatch.get(record.batch).line===line);
+  const active=data.lots.filter(lot=>usable(lot,today)&&lineQty(lot,line)>0).length;
+  return [esc(line+' 線'),num(issues.filter(record=>record.line===line).length)+' 筆',
+   esc(finishedQty(lineJobs))+' · '+num(lineJobs.length)+' 批',esc(shippedQty(lineShipments)),num(active)+' 批',
+   button('查線邊庫存','data-board-line="'+line+'"')];
+ })))+
+ panel('<h2>目前待出貨 · '+num(pending.length)+' 批</h2>'+table(['成品批號','產線','可出貨量','作業'],pending.map(job=>[
+  esc(job.batch)+'<br><span class="muted">'+esc(label(data,job.code))+'</span>',esc(job.line+' 線'),qtyText(job.code,job.remaining),
+  button('登錄出貨','data-ship="'+esc(job.batch)+'"')
+ ])))+
+ panel('<h2>庫存效期提醒 · '+num(closeLots.length)+' 批</h2><p class="muted">顯示目前仍有餘量，且已過期或於未來 7 天內到期的原料批次。</p>'+
+ table(['原料及批號','供應商','效期','原料庫','線邊餘量','作業'],closeLots.map(lot=>[
+  esc(label(data,lot.code))+'<br><span class="lot">'+esc(lot.batch)+'</span>',esc(lot.vendor),
+  esc(lot.expiry)+(usable(lot,today)?'':' <span class="board-expired">已過期</span>'),
+  qtyText(lot.code,lot.warehouse/SCALE),
+  LINES.filter(line=>lineQty(lot,line)>0).map(line=>line+' 線 '+qtyText(lot.code,lineQty(lot,line)/SCALE)).join('<br>')||dash,
+  openTrace('rm',lot.batch,lot.code)
+ ])));
 }
 function receiptRows(records,includeLot=false) {
  return table(['收貨單號',...(includeLot?['原料批次']:[]),'收貨時間','數量'],records.map(r=>{
@@ -513,11 +570,14 @@ document.addEventListener('click',async event=>{
  const d=el.dataset;
  try {
   if('go' in d) go(d.go);
+  if('refreshBoard' in d) refreshBoard();
+  if('boardLine' in d) {stockLine=d.boardLine;stockQuery='';stockFilter='all';go('stock');}
   if('mode' in d) {
    if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
    else demonstration=false;
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='fg'; traceBatch=''; traceCode=''; traceRun=false;
+   boardPeriod=demonstration?'all':'today';
    stockLine='A'; stockQuery=''; stockFilter='all'; editing=''; bomEditing='';
    go('home');
   }
@@ -557,8 +617,17 @@ document.addEventListener('click',async event=>{
   if('removeRow' in d) el.closest('.bomrow').remove();
  } catch(e) { message(e.message,true); }
 });
+function refreshBoard() {
+ sync();
+ $('boardResults').innerHTML=boardResults();
+ message(normalError?'無法讀取一般模式資料。'+normalError:'',Boolean(normalError));
+}
+window.addEventListener('storage',e=>{
+ if(page==='board'&&!demonstration&&(e.key===KEY||e.key===null)) refreshBoard();
+});
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(el.id==='boardPeriod') {boardPeriod=el.value;refreshBoard();}
  if(f?.id==='issueForm'&&(el.name==='code'||el.name==='line')) {
   const gap=issueDraft?.gap;
   if(gap&&(el.name==='code'||el.name==='line')) {
