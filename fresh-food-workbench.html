@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鮮食工廠作業台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f4;color:#1c3028;font:15px/1.6 system-ui,"Microsoft JhengHei",sans-serif}button,input,select{font:inherit}button,select,summary{cursor:pointer}button{border:1px solid #cddbd1;border-radius:9px;background:white;color:#234735;padding:9px 15px;font-weight:650}button:hover{background:#ebf5ed}button:disabled{opacity:.5;cursor:default}.primary{background:#237451;color:white;border-color:#237451}.primary:hover{background:#195d40}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #55a983;outline-offset:2px}.layout{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}aside{background:#142e24;color:#c5dbce;padding:28px 19px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:11px;color:white;font-size:17px;font-weight:800}.brand b,.icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:11px;background:#bce5c8;color:#164d34;font-size:21px}.brand small{display:block;color:#9bb9a9;font-size:11px;letter-spacing:.12em}.nav-title{margin:0 10px 7px;color:#a4beaf;font-size:11px;letter-spacing:.16em}nav{display:grid;gap:4px}nav button{display:flex;align-items:center;gap:12px;text-align:left;background:transparent;color:#d7e8dd;border:0}nav button:hover,nav button[aria-current]{background:#2e5241;color:white}nav button span{width:20px;text-align:center;color:#ade0bb}.modebox{margin-top:auto;border-top:1px solid #3c584b;padding-top:17px;font-size:13px}.modebox button{margin-top:9px;width:100%}.top{background:white;border-bottom:1px solid #dfe7df;padding:15px clamp(16px,4vw,50px);display:flex;align-items:center;justify-content:space-between;gap:10px}.pill{display:inline-block;border-radius:99px;background:#e6f4e9;color:#216546;padding:3px 10px;font-size:13px;font-weight:750}.demo{background:#fff0c5;color:#704702}.content{max-width:1440px;margin:auto;padding:32px clamp(16px,4vw,50px) 60px}.hero{padding:clamp(23px,4vw,44px);border-radius:20px;background:radial-gradient(ellipse at 100% 0%,#36785d,transparent 65%),#163c2d;color:white;position:relative;overflow:hidden}.hero p{color:#d3e8dc;margin-bottom:0}.hero .eyebrow{color:#a0d5b5}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.15em}h1,h2,h3,p{margin-top:0}h1{font-size:clamp(28px,4vw,44px);line-height:1.2;letter-spacing:-.035em;margin-bottom:13px}h2{font-size:21px;margin-bottom:13px}h3{font-size:17px;margin-bottom:8px}.section{margin-top:28px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}.grid.support{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{text-align:left;min-height:148px;padding:17px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:14px;border-color:#dfe8df}.tile strong{font-size:17px}.tile small,.muted{color:#596e62;font-weight:400}.tile .icon{background:#e8f4e9;width:36px;height:36px}.tile .arrow{margin-top:auto;color:#327151;font-size:13px}.panel,details.record{background:white;border:1px solid #dfe8df;border-radius:14px;padding:18px;margin:0 0 15px}.panel>h2:last-child{margin-bottom:0}.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.spread{justify-content:space-between}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-bottom:15px}label{display:grid;gap:5px;font-weight:650;min-width:0}input,select{width:100%;min-width:0;border:1px solid #cbd9cf;border-radius:8px;padding:9px 10px;background:white;color:#193329}label.inline{display:flex;align-items:center;gap:6px}input[type=checkbox]{width:auto}.message:empty{display:none}.message{border-radius:9px;padding:10px 13px;background:#ecf7ef;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}.message.error{background:#fff0df;color:#842d18}.message button{margin:5px 6px 0 0}table{width:100%;border-collapse:collapse;text-align:left;table-layout:auto}th,td{padding:10px;border-bottom:1px solid #e3ebe4;overflow-wrap:anywhere}th{background:#edf4ee;font-size:13px}td{vertical-align:top}summary{font-weight:750;overflow-wrap:anywhere}details[open]>summary{margin-bottom:12px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}.metrics div{background:#edf4ee;border-radius:10px;padding:10px;overflow-wrap:anywhere}.metrics strong{display:block;font-size:19px}.lot{font-weight:750;overflow-wrap:anywhere}.short{color:#943712;font-weight:750}.bomrow{grid-template-columns:2fr 1fr 1fr auto;align-items:end}.bomrow button{margin-bottom:0}footer{margin-top:30px;border-top:1px solid #dce6dd;padding-top:12px}
+@media(max-width:1050px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:205px minmax(0,1fr)}}@media(max-width:760px){.layout{display:block}aside{padding:12px;gap:9px}.brand b{width:32px;height:32px}.brand small,.nav-title{display:none}nav{display:flex;flex-wrap:wrap;gap:3px}nav button{padding:5px 8px;font-size:13px}nav button span{display:none}.modebox{padding-top:7px;display:flex;align-items:center;gap:10px}.modebox button{width:auto;margin:0;padding:5px 10px}.content{padding-top:20px}.fields,.bomrow{grid-template-columns:1fr}.grid.support{grid-template-columns:1fr}.tile{min-height:120px;padding:12px}.panel,details.record{padding:12px}table,tbody{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tr{display:block;border:1px solid #dfe8df;border-radius:9px;margin:8px 0;padding:6px 9px}td{display:grid;grid-template-columns:minmax(72px,30%) minmax(0,1fr);gap:8px;padding:4px 0;border:0}td::before{content:attr(data-label);font-weight:650;color:#4b6457}.metrics{font-size:13px}}
+</style>
+<div class="layout">
+<aside>
+<div class="brand"><b aria-hidden="true">▦</b><div>鮮食工廠作業台<small>FRESH FOOD WORKBENCH</small></div></div>
+<div><p class="nav-title">工廠作業</p><nav id="mainNav" aria-label="工作區"></nav></div>
+<div><p class="nav-title">庫存與追溯</p><nav id="supportNav" aria-label="庫存與追溯"></nav></div>
+<div class="modebox" id="modeBox"></div>
+</aside>
+<main><header class="top"><div id="crumb"></div><button type="button" data-go="trace">⌕ 查批號</button></header><div id="page" class="content"></div></main>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'fresh-food-workbench.v1';
+const SCALE = 10000;
+const LINES = ['A','B','C'];
+const STORES = ['中山門市','松江門市','站前門市'];
+const TYPES = ['成品','半成品','原料','包材'];
+const pages = {
+ home:['作業首頁','⌂'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
+ ship:['成品出貨','↗'], trace:['批號追溯','⌕'], stock:['線邊庫存','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
+};
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const byText = (a,b) => String(a).localeCompare(String(b), 'en', {sensitivity:'variant'});
+const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'});
+const stampFmt = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
+const taiDate = (time=Date.now()) => dateFmt.format(time);
+const stamp = time => stampFmt.format(time);
+const num = value => Number(value).toLocaleString('en-US',{maximumFractionDigits:4});
+const integer = (value, label) => {
+ const n = Number(value);
+ if (!Number.isSafeInteger(n) || n <= 0) throw Error(label+'須為正整數。');
+ return n;
+};
+function units(value) {
+ const raw = String(value).trim();
+ if (!/^\d+(?:\.\d{1,4})?$/.test(raw)) throw Error('數量須大於零，最多可輸入四位小數。');
+ const [whole, fraction=''] = raw.split('.');
+ return integer(Number(whole)*SCALE+Number(fraction.padEnd(4,'0')), '數量');
+}
+function assert(ok, message) { if(!ok) throw Error(message); }
+function add(a,b) {
+ const sum = a+b;
+ assert(Number.isSafeInteger(sum) && sum >= 0,'庫存數量超出可記帳範圍。');
+ return sum;
+}
+const lotKey = (code,batch,vendor) => JSON.stringify([code,batch,vendor]);
+const ordered = (a,b) => a.expiry.localeCompare(b.expiry) || byText(a.batch,b.batch) || byText(a.vendor,b.vendor);
+const lineQty = (lot,line) => lot.lines[line] || 0;
+const usable = (lot,today=taiDate()) => lot.expiry >= today;
+const available = (db,job) => job.qty-db.shipments.filter(s=>s.batch===job.batch).reduce((n,s)=>n+s.qty,0);
+function base() {
+ return {
+ items:[
+  {code:'FG-001',name:'雞肉咖哩飯',type:'成品',unit:'盒',output:100,children:[{code:'SF-RICE',qty:'9600',loss:'0'},{code:'SF-CURRY',qty:'100',loss:'0'},{code:'PK-001',qty:'100',loss:'1.5'}]},
+  {code:'SF-RICE',name:'白飯',type:'半成品',unit:'g',output:1000,children:[{code:'RM-001',qty:'1000',loss:'0'}]},
+  {code:'SF-CURRY',name:'雞肉咖哩醬',type:'半成品',unit:'份',output:100,children:[{code:'RM-003',qty:'7000',loss:'0'},{code:'RM-002',qty:'4000',loss:'0'}]},
+  {code:'RM-001',name:'白米',type:'原料',unit:'g'}, {code:'RM-002',name:'咖哩醬',type:'原料',unit:'g'},
+  {code:'RM-003',name:'雞腿肉',type:'原料',unit:'g'}, {code:'PK-001',name:'含蓋餐盒',type:'包材',unit:'組'}
+ ], lots:[], receipts:[], issues:[], jobs:[], shipments:[]
+ };
+}
+function receipt(db, entry, time=Date.now()) {
+ const {code,batch,vendor,expiry,qty} = entry;
+ assert(db.items.some(i=>i.code===code&&i.type==='原料'),'請選擇原料。');
+ assert(batch && vendor,'請填寫供應商批號與供應商名稱。');
+ assert(/^\d{4}-\d{2}-\d{2}$/.test(expiry),'請填寫有效效期。');
+ integer(qty,'收貨量');
+ const key = lotKey(code,batch,vendor);
+ let lot = db.lots.find(l=>l.key===key);
+ if (!lot) { lot={key,code,batch,vendor,expiry,warehouse:0,lines:{}}; db.lots.push(lot); }
+ assert(lot.expiry===expiry,'同品項、批號及供應商的效期必須一致，原效期為 '+lot.expiry+'。');
+ lot.warehouse=add(lot.warehouse,qty);
+ db.receipts.push({key,qty,time,id:sequence(db.receipts,'id','RCV-'+taiDate(time).replaceAll('-',''))});
+ return db.receipts.at(-1);
+}
+function issue(db,key,line,qty,time=Date.now()) {
+ const lot = db.lots.find(l=>l.key===key);
+ assert(LINES.includes(line),'請選擇產線。');
+ integer(qty,'領料量');
+ assert(lot,'找不到選定的原料批次。');
+ assert(usable(lot,taiDate(time)),'原料批次已過期，效期為 '+lot.expiry+'。');
+ assert(lot.warehouse>=qty,'原料庫餘量不足，目前可領 '+amount(db,lot.code,lot.warehouse/SCALE)+'。');
+ lot.lines[line]=add(lineQty(lot,line),qty);
+ lot.warehouse-=qty;
+ db.issues.push({key,line,qty,time});
+}
+function sequence(rows,field,prefix) {
+ const last = rows.reduce((max,row)=>row[field].startsWith(prefix+'-') ? Math.max(max,Number(row[field].slice(prefix.length+1))||0) : max,0);
+ return prefix+'-'+String(last+1).padStart(3,'0');
+}
+function seed() {
+ const db=base();
+ const expiry='2099-12-31';
+ const now=Date.now();
+ const start=now-86400000;
+ const entries=[
+  ['RM-001','DEMO-RM-001','台灣良米',30000],['RM-001','DEMO-RM-002','禾田米業',12000],
+  ['RM-003','DEMO-RM-003','安心肉品',30000],['RM-002','DEMO-RM-004','日和食品',18000]
+ ];
+ entries.forEach(([code,batch,vendor,qty])=>receipt(db,{code,batch,vendor,qty:qty*SCALE,expiry},start));
+ receipt(db,{code:'RM-003',batch:'DEMO-RM-003',vendor:'安心肉品',qty:1000*SCALE,expiry},start+1000);
+ const prep = (index,line,qty)=>issue(db,db.lots[index].key,line,qty*SCALE,start+2000);
+ prep(0,'A',17600); prep(2,'A',14000); prep(3,'A',8000);
+ prep(0,'B',4800); prep(2,'B',3500); prep(3,'B',2000);
+ prep(0,'C',6600);
+ [['A',100],['B',50]].forEach(([line,qty],index)=>{
+  const time=start+3000+index;
+  finish(db,{code:'FG-001',line,qty},calculate(db,{code:'FG-001',line,qty},taiDate(time)),time,'DEMO-FG-00'+(index+1));
+ });
+ [['DEMO-FG-001',60,STORES[0]],['DEMO-FG-001',40,STORES[1]],['DEMO-FG-002',25,STORES[2]]].forEach(([batch,qty,to])=>ship(db,batch,to,qty,start+5000));
+ return db;
+}
+function item(db,code) { return db.items.find(i=>i.code===code); }
+function amount(db,code,n) { return num(n)+' '+(item(db,code)?.unit || ''); }
+function label(db,code) { return (item(db,code)?.name || code)+' · '+code; }
+function calculate(db,args,today=taiDate()) {
+ const {code,line,qty}=args;
+ assert(item(db,code)?.type==='成品','請選擇成品。');
+ assert(LINES.includes(line),'請選擇產線。');
+ integer(qty,'生產量');
+ const totals=new Map();
+ // Decimal BOM arithmetic uses rational numbers so an exact boundary never rounds up twice.
+ const gcd=(a,b)=>b===0n?a:gcd(b,a%b);
+ const rat=(n,d)=>{const g=gcd(n,d);return [n/g,d/g];};
+ const dec=value=>{
+  const [a,b='']=String(value).split('.');
+  return rat(BigInt(a+b),10n**BigInt(b.length));
+ };
+ const mul=([a,b],[c,d])=>rat(a*c,b*d);
+ const plus=([a,b],[c,d])=>rat(a*d+c*b,b*d);
+ function expand(code,needed,path) {
+  const child=item(db,code);
+  assert(child && !path.includes(code),'配方找不到子件，或包含循環引用。');
+  if (child.type==='原料'||child.type==='包材') {
+   totals.set(code,plus(totals.get(code)||[0n,1n],needed));
+   return;
+  }
+  assert(child.output>0 && child.children?.length,'「'+child.name+'」尚未設定完整 BOM。');
+  const [o,p]=dec(child.output);
+  for(const edge of child.children) {
+   const [x,y]=dec(edge.loss);
+   expand(edge.code,mul(mul(mul(needed,[p,o]),dec(edge.qty)),[100n*y,100n*y-x]),[...path,code]);
+  }
+ }
+ expand(code,[BigInt(qty),1n],[]);
+ const rows=Array.from(totals,([code,[n,d]])=>{
+  const packaging=item(db,code).type==='包材';
+  const scaled=n*BigInt(packaging?1:SCALE);
+  const demand=integer(Number((scaled+d-1n)/d),'需求量');
+  const lots=db.lots.filter(l=>l.code===code && usable(l,today) && lineQty(l,line)>0).sort(ordered);
+  const stock=packaging?0:lots.reduce((sum,l)=>add(sum,lineQty(l,line)),0);
+  let remaining=demand;
+  const picks=[];
+  if(!packaging) for(const lot of lots) {
+   const take=Math.min(remaining,lineQty(lot,line));
+   if(take) picks.push({key:lot.key,qty:take});
+   remaining-=take;
+  }
+  return {code,packaging,demand,stock,gap:packaging?0:remaining,picks};
+ });
+ return {rows, shortages:rows.filter(r=>r.gap>0).length, picks:rows.flatMap(r=>r.picks)};
+}
+function finish(db,args,calc,time=Date.now(),demoBatch) {
+ assert(!calc.shortages,'指定產線有效庫存不足，完工未過帳。');
+ const {code,line,qty}=args;
+ const date=taiDate(time).replaceAll('-','');
+ const batch=demoBatch||sequence(db.jobs,'batch',code+'-'+date+'-'+line);
+ const picks=calc.picks.map(pick=>{
+  const lot=db.lots.find(l=>l.key===pick.key);
+  assert(lot&&usable(lot,taiDate(time))&&lineQty(lot,line)>=pick.qty,'扣料批次餘量或效期已變更。');
+  lot.lines[line]-=pick.qty;
+  return {...pick, receipts:db.receipts.filter(r=>r.key===lot.key).map(r=>r.id)};
+ });
+ const job={code,line,qty,time,batch,order:'WO-'+batch,picks};
+ db.jobs.push(job);
+ return job;
+}
+function ship(db,batch,to,qty,time=Date.now()) {
+ const job=db.jobs.find(j=>j.batch===batch);
+ assert(job,'找不到成品批次。');
+ assert(to,'請選擇或輸入收貨對象。');
+ integer(qty,'出貨量');
+ const max=available(db,job);
+ assert(qty<=max,'此批目前最多可出貨 '+amount(db,job.code,max)+'。');
+ const record={batch,to,qty,time,id:sequence(db.shipments,'id','SHP-'+taiDate(time).replaceAll('-',''))};
+ db.shipments.push(record);
+ return record;
+}
+let normalError='';
+function readNormal() {
+ const raw=localStorage.getItem(KEY);
+ if(raw===null) return base();
+ const data=JSON.parse(raw);
+ assert(['items','lots','receipts','issues','jobs','shipments'].every(k=>Array.isArray(data?.[k])),'儲存資料格式不完整。');
+ return data;
+}
+let data;
+try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
+let demonstration=false, page='home', busy=false;
+let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview=null;
+let shipBatch='', shipOpen=false, jobBatch='', traceMode='fg', traceBatch='', traceCode='', traceRun=false;
+let stockLine='A', stockQuery='', stockFilter='all', editing='', bomEditing='';
+async function commit(change) {
+ assert(!busy,'已有作業正在儲存，請稍候。');
+ busy=true;
+ const isDemo=demonstration;
+ try {
+  const run=()=>{
+   const db=isDemo?structuredClone(data):readNormal();
+   const result=change(db);
+   if(result?.noWrite) {
+    data=db;
+    return result;
+   }
+   if(!isDemo) localStorage.setItem(KEY,JSON.stringify(db));
+   data=db;
+   return result;
+  };
+  if(!isDemo && navigator.locks?.request) return await navigator.locks.request(KEY,run);
+  return run();
+ } finally { busy=false; }
+}
+function sync() {
+ if(demonstration) return;
+ try { data=readNormal(); normalError=''; }
+ catch(e) { normalError=e.message; }
+}
+function message(text, error=false, actions='') {
+ const el=$('message');
+ if(!el) return;
+ el.className='message'+(error?' error':'');
+ el.setAttribute('role',error?'alert':'status');
+ el.innerHTML=esc(text)+(actions?'<div>'+actions+'</div>':'');
+}
+function go(target) {
+ if(page==='issue'&&target!=='issue') issueDraft=null;
+ page=target; sync(); render(); window.scrollTo(0,0);
+}
+const button=(txt,attrs='',style='')=>'<button type="button" class="'+style+'" '+attrs+'>'+esc(txt)+'</button>';
+const openTrace=(mode,batch,code)=>'<button type="button" data-trace="'+mode+'" data-batch="'+esc(batch)+'" data-code="'+esc(code)+'">查看批次</button>';
+const options=(items,selected)=>items.map(([v,t])=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(t)+'</option>').join('');
+const choices=(type,selected,empty=true)=>options([...(empty?[['','請選擇']]:[]),...data.items.filter(i=>!type||i.type===type).map(i=>[i.code,i.name+' · '+i.code])],selected);
+const lines=selected=>options(LINES.map(l=>[l,l+' 線']),selected);
+const field=(name,control)=>'<label>'+name+control+'</label>';
+const input=(name,value='',attrs='')=>'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'>';
+const select=(name,opts,attrs='')=>'<select name="'+name+'" '+attrs+'>'+opts+'</select>';
+const submit=(txt)=>'<button type="submit" class="primary">'+esc(txt)+'</button>';
+const dash='—';
+const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,i)=>'<td data-label="'+esc(headers[i])+'"><div>'+cell+'</div></td>').join('')+'</tr>').join('')+'</tbody></table>':'<p class="muted">目前沒有紀錄。</p>';
+const details=(title,body,open=false)=>'<details class="record" '+(open?'open':'')+'><summary>'+esc(title)+'</summary>'+body+'</details>';
+const panel=(body)=>'<section class="panel">'+body+'</section>';
+const form=(id,fields,action)=>'<form id="'+id+'" novalidate><div class="fields">'+fields+'</div>'+submit(action)+'</form>';
+const metrics=(rows)=>'<div class="metrics">'+rows.map(([title,value])=>'<div>'+esc(title)+'<strong>'+esc(value)+'</strong></div>').join('')+'</div>';
+const lotName=l=>l.batch+' · '+l.vendor;
+const qtyText=(code,qty)=>esc(amount(data,code,qty));
+function render() {
+ const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
+ $('mainNav').innerHTML=nav(['home','receive','issue','plan','ship']);
+ $('supportNav').innerHTML=nav(['trace','stock','items','jobs']);
+ const mode=demonstration?'範例模式':'一般模式';
+ $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
+ $('crumb').textContent='作業台 / '+pages[page][0];
+ const views={home,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,stock:stockView,items:itemsView,jobs:jobsView};
+ $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
+ if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
+}
+function home() {
+ const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
+ return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
+ '<section class="section"><h2>日常作業</h2><div class="grid">'+tile('receive','登錄供應商批號與效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('trace','查成品來源或原料流向','查詢 →')+tile('stock','查詢 A、B、C 線庫存與異動','查庫存 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
+}
+function receiptRows(records,includeLot=false) {
+ return table(['收貨單號',...(includeLot?['原料批次']:[]),'收貨時間','數量'],records.map(r=>{
+  const l=data.lots.find(l=>l.key===r.key);
+  return [esc(r.id),...(includeLot?[esc(label(data,l.code))+'<br>'+esc(lotName(l))]:[]),esc(stamp(r.time)),qtyText(l.code,r.qty/SCALE)];
+ }));
+}
+function receiveView() {
+ return panel(form('receiveForm',
+  field('原料',select('code',choices('原料',''),'required'))+
+  field('供應商批號',input('batch','','required'))+
+  field('供應商名稱',input('vendor','','required'))+
+  field('效期',input('expiry','','type="date" required'))+
+  field('收貨數量',input('qty','','inputmode="decimal" required')),'儲存收貨'))+
+  panel('<h2>原料庫存</h2>'+table(['原料','供應商批號','供應商','效期','庫存'],[...data.lots].sort(ordered).map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry),qtyText(l.code,l.warehouse/SCALE)])))+
+  panel('<h2>收貨紀錄</h2>'+receiptRows([...data.receipts].reverse(),true));
+}
+function eligible(code) {
+ return data.lots.filter(l=>l.code===code&&l.warehouse>0&&usable(l)).sort(ordered);
+}
+function issueView() {
+ const d=issueDraft||{code:'',line:'A'};
+ const availableLots=eligible(d.code);
+ return (d.gap?panel('<div class="row spread"><strong>試算補料 · 缺 '+qtyText(d.code,d.gap/SCALE)+'</strong>'+button('返回試算','data-go="plan"')+'</div>'):'')+
+ panel(form('issueForm',
+  field('原料',select('code',choices('原料',d.code),'required'))+
+  field('產線',select('line',lines(d.line)))+
+  field('原料批次',select('key',options([['','請選擇批次'],...availableLots.map(l=>[l.key,lotName(l)+' · '+l.expiry+' · 可領 '+amount(data,l.code,l.warehouse/SCALE)])],''),'required'))+
+  field('領料數量',input('qty','','inputmode="decimal" required')),'儲存領料'))+
+ (d.code&&!availableLots.length?'<p class="muted">原料庫沒有可領的有效批次。</p>':'')+
+ panel('<h2>近期領料</h2>'+table(['時間','產線','原料','批次及供應商','數量'],[...data.issues].reverse().slice(0,20).map(r=>{
+  const l=data.lots.find(l=>l.key===r.key);
+  return [esc(stamp(r.time)),esc(r.line+' 線'),esc(label(data,l.code)),esc(lotName(l)),qtyText(l.code,r.qty/SCALE)];
+ })));
+}
+function planView() {
+ return panel(form('planForm',
+  field('成品',select('code',choices('成品',plan.code),'required'))+
+  field('產線',select('line',lines(plan.line)))+
+  field('生產量',input('qty',plan.qty,'inputmode="numeric" required')),'試算用料'))+
+ '<div id="planResult">'+planResult()+'</div>';
+}
+function planArgs() {return {code:plan.code,line:plan.line,qty:integer(plan.qty,'生產量')};}
+function allocationRows(picks) {
+ return table(['原料','批號','供應商','效期','耗用量'],picks.map(p=>{
+  const l=data.lots.find(l=>l.key===p.key);
+  return [esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry),qtyText(l.code,p.qty/SCALE)];
+ }));
+}
+function allocationText(picks) {
+ return picks.map(p=>{
+  const l=data.lots.find(l=>l.key===p.key);
+  return l?lotName(l)+' '+amount(data,l.code,p.qty/SCALE):p.key+' '+num(p.qty/SCALE);
+ }).join('、') || '無';
+}
+function planResult() {
+ let calc;
+ try { calc=calculate(data,planArgs()); }
+ catch(e) {return panel('<p class="muted">'+esc(e.message)+'</p>');}
+ return panel('<div class="row spread"><h2 class="'+(calc.shortages?'short':'')+'">'+(calc.shortages?'還缺 '+calc.shortages+' 項原料':'原料齊備')+'</h2><div class="row">'+
+ '<label class="inline"><input type="checkbox" id="only" '+(plan.only?'checked':'')+'>只顯示缺料</label>'+button('匯出 CSV','data-csv')+'</div></div>'+
+ table(['品項','需求量','有效庫存 · '+plan.line+' 線','缺口','作業'],calc.rows.filter(r=>!plan.only||r.gap).map(r=>{
+  const scale=r.packaging?1:SCALE;
+  return [esc(label(data,r.code)),qtyText(r.code,r.demand/scale),r.packaging?'參考':qtyText(r.code,r.stock/scale),r.packaging?dash:qtyText(r.code,r.gap/scale),
+   r.gap?button('領料','data-replenish="'+esc(r.code)+'" data-gap="'+r.gap+'"'):dash];
+ }))+'<p class="muted">包材需求供備料參考，完工時只扣原料。</p>'+
+ button('預覽完工扣料','data-preview '+(calc.shortages?'disabled':''),'primary')
+ )+
+ (preview?panel('<h2>完工扣料預覽</h2><p>'+esc(label(data,plan.code))+' · '+esc(plan.line)+' 線 · '+qtyText(plan.code,Number(plan.qty))+'</p>'+
+ (preview.previous?'<div class="message error">批次分配已變更，請重新確認。<br>更新前　'+esc(allocationText(preview.previous))+'<br>更新後　'+esc(allocationText(preview.picks))+'</div>':'')+
+ allocationRows(preview.picks)+button(preview.previous?'確認新分配並儲存':'確認並儲存完工','data-finish','primary')):'');
+}
+function shipmentRows(batch) {
+ return table(['出貨單號','時間','收貨對象','出貨量'],[...data.shipments].reverse().filter(s=>s.batch===batch).map(s=>
+  [esc(s.id),esc(stamp(s.time)),esc(s.to),qtyText(data.jobs.find(j=>j.batch===batch).code,s.qty)]));
+}
+function shipView() {
+ const pending=data.jobs.filter(j=>available(data,j)>0).reverse();
+ const chosen=data.jobs.find(j=>j.batch===shipBatch);
+ const batches=chosen&&!pending.includes(chosen)?[chosen,...pending]:pending;
+ return panel('<h2>待出貨批次</h2>'+table(['成品批號','成品','產線','可出貨','作業'],pending.map(j=>[
+  esc(j.batch),esc(label(data,j.code)),esc(j.line+' 線'),qtyText(j.code,available(data,j)),button('登錄出貨','data-ship="'+esc(j.batch)+'"')
+ ])))+
+ panel('<h2>出貨登錄</h2>'+field('成品批次',select('batch',options([['','請選擇成品批次'],...batches.map(j=>[j.batch,j.batch+' · '+j.line+' 線 · '+amount(data,j.code,available(data,j))])],shipBatch),'id="shipChoose"'))+
+ (chosen?'<div id="shipMetrics">'+shipMetrics(chosen,'')+'</div>'+
+ (available(data,chosen)>0?form('shipForm',
+  field('收貨對象',select('store',options([['','請選擇'],...STORES.map(s=>[s,s]),['other','其他收貨對象']],'')))+
+  '<div id="customStore" hidden>'+field('其他收貨對象',input('other'))+'</div>'+
+  field('出貨量',input('qty','','inputmode="numeric" required')),'儲存出貨'):'<p class="muted">此批已全部出貨。</p>')+
+ details('出貨紀錄 · '+chosen.batch,shipmentRows(chosen.batch),shipOpen):''));
+}
+function shipMetrics(job,value) {
+ const n=Number(value), max=available(data,job);
+ const valid=Number.isSafeInteger(n)&&n>=0;
+ return metrics([['目前可出貨',amount(data,job.code,max)],['這次出貨',valid?amount(data,job.code,n):dash],['預計剩餘',valid&&n<=max?amount(data,job.code,max-n):dash]]);
+}
+function jobSummary(j) {
+ return '<p>'+esc(label(data,j.code))+' · '+esc(stamp(j.time))+' · '+esc(j.line+' 線')+' · 工單 <span class="lot">'+esc(j.order)+'</span></p>'+
+ metrics([['完工量',amount(data,j.code,j.qty)],['已出貨量',amount(data,j.code,j.qty-available(data,j))],['可出貨量',amount(data,j.code,available(data,j))]]);
+}
+function jobDetail(j) {
+ return jobSummary(j)+panel('<h3>耗用原料</h3>'+allocationRows(j.picks)+j.picks.map(p=>{
+  const l=data.lots.find(l=>l.key===p.key);
+  return details('同批次相關收貨紀錄 · '+lotName(l),receiptRows(data.receipts.filter(r=>p.receipts.includes(r.id))));
+ }).join(''))+panel('<h3>出貨流向</h3>'+shipmentRows(j.batch))+
+ (available(data,j)>0?button('登錄出貨','data-ship="'+esc(j.batch)+'"','primary'):'');
+}
+function jobsView() {
+ return data.jobs.length?[...data.jobs].reverse().map(j=>details(j.batch+' · '+j.line+' 線 · '+amount(data,j.code,j.qty),jobDetail(j),j.batch===jobBatch)).join(''):panel('<p class="muted">目前沒有完工紀錄。</p>');
+}
+function traceView() {
+ const view=traceMode==='fg'?'成品':'原料';
+ return panel(form('traceForm',field('查詢方向',select('mode',options([['fg','查成品來源'],['rm','查原料流向']],traceMode)))+
+ field('完整批號',input('batch',traceBatch,'required'))+field('品號（選填）',input('code',traceCode)),'查詢批號'))+
+ (traceRun?traceResults(view):'');
+}
+const fold=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
+function traceResults(view) {
+ const matches=(batch,code)=>fold(batch)===fold(traceBatch)&&(!traceCode||fold(code)===fold(traceCode));
+ const rows=traceMode==='fg'?data.jobs.filter(j=>matches(j.batch,j.code)).map(j=>details(j.batch+' · '+label(data,j.code),jobDetail(j),true)):
+  data.lots.filter(l=>matches(l.batch,l.code)).sort(ordered).map(l=>rawTrace(l));
+ return rows.length?rows.join(''):panel('<p class="muted">找不到符合完整批號及品號的'+view+'批次。</p>');
+}
+function sumUnits(rows,getCode,getQty) {
+ const units=new Map();
+ for(const row of rows) {
+  const u=item(data,getCode(row))?.unit||'';
+  units.set(u,(units.get(u)||0)+getQty(row));
+ }
+ return [...units].map(([u,n])=>num(n)+' '+u).join('、')||'0';
+}
+function rawTrace(lot) {
+ const jobs=data.jobs.filter(j=>j.picks.some(p=>p.key===lot.key));
+ const lookup=new Map(jobs.map(j=>[j.batch,j]));
+ const shipments=data.shipments.filter(s=>lookup.has(s.batch));
+ const stores=[...new Set(shipments.map(s=>s.to))];
+ return details(label(data,lot.code)+' · '+lotName(lot),metrics([
+  ['受影響成品批數',jobs.length+' 批'],['已出貨量',sumUnits(shipments,s=>lookup.get(s.batch).code,s=>s.qty)],['收貨對象',stores.join('、')||dash]])+
+ '<p>效期 '+esc(lot.expiry)+' · 原料庫 '+qtyText(lot.code,lot.warehouse/SCALE)+' · '+
+ LINES.map(line=>line+' 線 '+qtyText(lot.code,lineQty(lot,line)/SCALE)).join(' · ')+'</p>'+
+ details('按門市查看出貨',stores.map(to=>details(to,table(['出貨單號','成品批號','時間','出貨量'],shipments.filter(s=>s.to===to).map(s=>[
+  esc(s.id),esc(s.batch),esc(stamp(s.time)),qtyText(lookup.get(s.batch).code,s.qty)])))).join('')||'<p class="muted">目前沒有出貨紀錄。</p>')+
+ details('按成品批次查看',jobs.map(j=>details(j.batch+' · '+j.line+' 線',jobSummary(j)+
+  '<p>此批原料耗用 '+qtyText(lot.code,j.picks.find(p=>p.key===lot.key).qty/SCALE)+'</p>'+shipmentRows(j.batch)+openTrace('fg',j.batch,j.code))).join('')||'<p class="muted">目前沒有耗用紀錄。</p>')+
+ details('同批次收貨紀錄',receiptRows(data.receipts.filter(r=>r.key===lot.key))),true);
+}
+function stockView() {
+ return panel('<div class="fields">'+field('產線',select('line',lines(stockLine),'id="stockLine"'))+
+ field('搜尋品名或批號',input('q',stockQuery,'id="stockQuery"'))+
+ field('效期篩選',select('filter',options([['all','全部'],['valid','有效'],['expired','已過期']],stockFilter),'id="stockFilter"'))+
+ '</div><div id="stockResults">'+stockResults()+'</div>');
+}
+function stockResults() {
+ const matches=l=>!stockQuery||fold(label(data,l.code)+' '+l.batch).includes(fold(stockQuery));
+ const status=l=>stockFilter==='all'||usable(l)===(stockFilter==='valid');
+ const lots=data.lots.filter(l=>lineQty(l,stockLine)>0&&matches(l)&&status(l)).sort(ordered);
+ const moves=[
+  ...data.issues.filter(r=>r.line===stockLine).map(r=>({...r,kind:'領料入線'})),
+  ...data.jobs.filter(j=>j.line===stockLine).flatMap(j=>j.picks.map(p=>({...p,time:j.time,kind:'完工扣料 · '+j.batch,qty:-p.qty})))
+ ].sort((a,b)=>b.time-a.time);
+ return table(['原料','批號','供應商','效期','線邊餘量'],lots.map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry)+(usable(l)?'':' <span class="short">已過期</span>'),qtyText(l.code,lineQty(l,stockLine)/SCALE)]))+
+ details('歷史異動 · '+stockLine+' 線',table(['時間','作業','原料','批號與供應商','異動量'],moves.flatMap(r=>{
+  const l=data.lots.find(l=>l.key===r.key);
+  return matches(l)&&status(l)?[[esc(stamp(r.time)),esc(r.kind),esc(label(data,l.code)),esc(lotName(l)),(r.qty>0?'+':'')+qtyText(l.code,r.qty/SCALE)]]:[];
+ })));
+}
+function bomRow(edge={code:'',qty:'',loss:'0'}) {
+ return '<div class="fields bomrow">'+field('子件',select('child',choices(null,edge.code),'required'))+
+ field('淨用量',input('net',edge.qty,'inputmode="decimal"'))+field('損耗率 %',input('loss',edge.loss,'inputmode="decimal"'))+
+ button('移除','data-remove-row')+'</div>';
+}
+function itemsView() {
+ const i=item(data,editing), b=item(data,bomEditing);
+ return panel('<h2>'+(i?'編輯品項':'新增品項')+'</h2>'+form('itemForm',
+  field('品號',input('code',i?.code,i?'readonly':'required'))+field('品名',input('name',i?.name,'required'))+
+  field('類別',select('type',options(TYPES.map(t=>[t,t]),i?.type||'原料'),i?'disabled':''))+
+  field('基本單位',input('unit',i?.unit,i?'readonly':'required')),'儲存品項')+
+  (i?button('取消編輯','data-item=""'):'') )+
+ (b?panel('<h2>BOM · '+esc(label(data,b.code))+'</h2><form id="bomForm" novalidate><div class="fields">'+
+  field('每批標準產出量（'+esc(b.unit)+'）',input('output',b.output??'','inputmode="decimal"'))+
+  '</div><div id="bomRows">'+(b.children?.length?b.children:[undefined]).map(bomRow).join('')+
+  '</div><div class="row">'+button('新增子件','data-add-row')+submit('儲存 BOM')+button('取消','data-bom=""')+'</div></form>'):'')+
+ panel('<h2>品項清單</h2>'+table(['品號','品名','類別','基本單位','作業'],data.items.map(i=>[
+  esc(i.code),esc(i.name),esc(i.type),esc(i.unit),'<div class="row">'+button('編輯','data-item="'+esc(i.code)+'"')+
+  (['成品','半成品'].includes(i.type)?button('維護 BOM','data-bom="'+esc(i.code)+'"'): '')+'</div>'
+ ])));
+}
+function decimal(value,label,zero=false) {
+ const s=String(value).trim();
+ assert(/^\d+(?:\.\d{1,8})?$/.test(s)&&Number(s)<Number.MAX_SAFE_INTEGER&&(zero||Number(s)>0),
+  label+'須為'+(zero?'非負':'正')+'數，最多八位小數。');
+ return s;
+}
+function saveBom(db,code,output,children) {
+ const i=item(db,code);
+ assert(i&&['成品','半成品'].includes(i.type),'此品項無法維護 BOM。');
+ assert(children.length,'請至少新增一個子件。');
+ assert(new Set(children.map(c=>c.code)).size===children.length,'同一份 BOM 不可重複加入相同子件。');
+ assert(children.every(c=>item(db,c.code)),'請選擇每列子件。');
+ const visit=(node,path)=>{
+  assert(!path.includes(node),'BOM 包含循環引用，請調整子件。');
+  const edges=node===code?children:item(db,node)?.children||[];
+  edges.forEach(e=>visit(e.code,[...path,node]));
+ };
+ visit(code,[]);
+ i.output=output;
+ i.children=children;
+}
+function showPlanResult() { $('planResult').innerHTML=planResult(); }
+function setPlan(form) {
+ plan={...plan,code:form.elements.code.value,line:form.elements.line.value,qty:form.elements.qty.value};
+ preview=null;
+}
+function openShipment(batch) {shipBatch=batch;shipOpen=false;go('ship');}
+function exportCsv() {
+ sync();
+ const calc=calculate(data,planArgs());
+ const csvCell=v=>{
+  const s=String(v);
+  return '"'+(/^[=+\-@\t\r]/.test(s)?"'"+s:s).replaceAll('"','""')+'"';
+ };
+ const rows=[['成品品號','產線','生產量','品號','品名','類別','需求量','線邊有效庫存','缺口','單位'],...calc.rows.map(r=>{
+  const i=item(data,r.code);
+  return [plan.code,plan.line,plan.qty,r.code,i.name,i.type,r.demand/(r.packaging?1:SCALE),r.packaging?'':r.stock/SCALE,r.packaging?'':r.gap/SCALE,i.unit];
+ })];
+ const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download=plan.code+'-'+plan.line+'-用料.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.addEventListener('click',async event=>{
+ const el=event.target.closest('button');
+ if(!el || busy) return;
+ const d=el.dataset;
+ try {
+  if('go' in d) go(d.go);
+  if('mode' in d) {
+   if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
+   else demonstration=false;
+   plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
+   shipBatch=''; shipOpen=false; jobBatch=''; traceMode='fg'; traceBatch=''; traceCode=''; traceRun=false;
+   stockLine='A'; stockQuery=''; stockFilter='all'; editing=''; bomEditing='';
+   go('home');
+  }
+  if('trace' in d) { traceMode=d.trace;traceBatch=d.batch;traceCode=d.code||'';traceRun=true;go('trace'); }
+  if('ship' in d) openShipment(d.ship);
+  if('replenish' in d) {
+   issueDraft={code:d.replenish,line:plan.line,gap:Number(d.gap)};
+   go('issue');
+  }
+  if('preview' in d) {
+   sync();
+   const calc=calculate(data,planArgs());
+   assert(!calc.shortages,'指定產線有效庫存不足，請重新試算。');
+   preview={picks:calc.picks};showPlanResult();message('');
+  }
+  if('finish' in d) {
+   const args=planArgs(), before=preview.picks;
+   const result=await commit(db=>{
+    const time=Date.now(), calc=calculate(db,args,taiDate(time));
+    if(calc.shortages||JSON.stringify(before)!==JSON.stringify(calc.picks))
+     return {noWrite:true,calc};
+    return finish(db,args,calc,time);
+   });
+   if(result.noWrite) {
+    preview=result.calc.shortages?null:{picks:result.calc.picks,previous:before};
+    showPlanResult();
+    message(result.calc.shortages?'指定產線有效庫存不足，這次完工未過帳。':'扣料分配已更新，請確認新分配後再儲存。',true);
+   } else {
+    preview=null; jobBatch=result.batch; page='jobs';render();window.scrollTo(0,0);
+    message('完工已儲存，成品批號 '+result.batch,false,openTrace('fg',result.batch,result.code)+' '+button('登錄出貨','data-ship="'+esc(result.batch)+'"'));
+   }
+  }
+  if('csv' in d) exportCsv();
+  if('item' in d) {editing=d.item;bomEditing='';render();window.scrollTo(0,0);}
+  if('bom' in d) {bomEditing=d.bom;editing='';render();if(d.bom) $('bomForm').scrollIntoView({block:'nearest'});}
+  if('addRow' in d) $('bomRows').insertAdjacentHTML('beforeend',bomRow());
+  if('removeRow' in d) el.closest('.bomrow').remove();
+ } catch(e) { message(e.message,true); }
+});
+document.addEventListener('change',e=>{
+ const el=e.target, f=el.form;
+ if(f?.id==='issueForm'&&(el.name==='code'||el.name==='line')) {
+  const gap=issueDraft?.gap;
+  if(gap&&(el.name==='code'||el.name==='line')) {
+   message('試算補料的原料與產線須與原試算一致。',true);
+   f.elements.code.value=issueDraft.code;f.elements.line.value=issueDraft.line;return;
+  }
+  issueDraft={code:f.elements.code.value,line:f.elements.line.value};
+  const previousQty=f.elements.qty.value;
+  sync();render();$('issueForm').elements.qty.value=previousQty;
+ }
+ if(f?.id==='issueForm'&&el.name==='key'&&issueDraft?.gap) {
+  const lot=data.lots.find(l=>l.key===el.value);
+  if(lot) f.elements.qty.value=String(Math.min(lot.warehouse,issueDraft.gap)/SCALE);
+ }
+ if(el.id==='only') {plan.only=el.checked;showPlanResult();}
+ if(el.id==='shipChoose') openShipment(el.value);
+ if(f?.id==='shipForm'&&el.name==='store') $('customStore').hidden=el.value!=='other';
+ if(el.id==='stockLine'||el.id==='stockFilter') {
+  stockLine=$('stockLine').value;stockFilter=$('stockFilter').value; sync();$('stockResults').innerHTML=stockResults();
+ }
+});
+document.addEventListener('input',e=>{
+ const el=e.target;
+ if(el.form?.id==='planForm') {setPlan(el.form);showPlanResult();message('');}
+ if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
+ if(el.id==='stockQuery') {stockQuery=el.value.trim();$('stockResults').innerHTML=stockResults();}
+});
+document.addEventListener('submit',async event=>{
+ const form=event.target;
+ event.preventDefault();
+ if(busy) return;
+ const f=new FormData(form);
+ const val=name=>String(f.get(name)??'').trim();
+ try {
+  switch(form.id) {
+   case 'receiveForm': {
+    assert(form.elements.expiry.validity.valid,'請填寫有效效期。');
+    const entry={code:val('code'),batch:val('batch'),vendor:val('vendor'),expiry:val('expiry'),qty:units(val('qty'))};
+    const r=await commit(db=>receipt(db,entry));
+    render();message('收貨已儲存，收貨單號 '+r.id);break;
+   }
+   case 'issueForm': {
+    const returnToPlan=Boolean(issueDraft?.gap);
+    const key=f.get('key'), line=val('line'), qty=units(val('qty'));
+    assert(key,'請選擇可領料的原料批次。');
+    await commit(db=>issue(db,key,line,qty));
+    preview=null;
+    if(returnToPlan) go('plan');
+    else render();
+    message('領料已入帳 · '+line+' 線');break;
+   }
+   case 'planForm':
+    setPlan(form);sync();calculate(data,planArgs());showPlanResult();message('');break;
+   case 'shipForm': {
+    const to=val('store')==='other'?val('other'):val('store');
+    const qty=integer(val('qty'),'出貨量');
+    const r=await commit(db=>ship(db,shipBatch,to,qty));
+    shipOpen=true;render();message('出貨已儲存，出貨單號 '+r.id);break;
+   }
+   case 'traceForm':
+    assert(val('batch'),'請輸入完整批號。');
+    traceMode=val('mode');traceBatch=val('batch');traceCode=val('code');traceRun=true;sync();render();break;
+   case 'itemForm': {
+    const code=val('code'),name=val('name'),type=val('type'),unit=val('unit');
+    assert(code&&name&&unit,'請填寫品號、品名和基本單位。');
+    await commit(db=>{
+     const existing=item(db,code);
+     if(editing) {assert(existing&&editing===code,'找不到正在編輯的品項。');existing.name=name;}
+     else {
+      assert(!db.items.some(i=>fold(i.code)===fold(code)),'品號已存在。');
+      assert(TYPES.includes(type),'請選擇有效品項類別。');
+      db.items.push({code,name,type,unit});
+     }
+    });
+    editing='';render();message('品項已儲存 · '+code);break;
+   }
+   case 'bomForm': {
+    const output=decimal(val('output'),'每批標準產出量');
+    const codes=f.getAll('child'),net=f.getAll('net'),loss=f.getAll('loss');
+    const edges=codes.map((code,index)=>{
+     const pct=decimal(loss[index],'損耗率',true);
+     assert(Number(pct)<100,'損耗率須小於 100%。');
+     return {code,qty:decimal(net[index],'子件淨用量'),loss:pct};
+    });
+    await commit(db=>saveBom(db,bomEditing,output,edges));
+    const code=bomEditing;bomEditing='';preview=null;render();message('BOM 已儲存 · '+code);break;
+   }
+  }
+ } catch(e) {
+  if(form.id==='shipForm') {
+   sync();
+   const job=data.jobs.find(j=>j.batch===shipBatch);
+   if(job) $('shipMetrics').innerHTML=shipMetrics(job,form.elements.qty.value);
+  }
+  message('作業未儲存。'+e.message,true);
+ }
+});
+render();
+</script>
+</html>
