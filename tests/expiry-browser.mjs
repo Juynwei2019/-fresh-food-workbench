@@ -1,0 +1,88 @@
+// Run with a local HTTP server and a dedicated Chromium debugging profile.
+const browser = process.env.CHROME_DEBUG_URL || 'http://127.0.0.1:9337';
+const url = process.env.WORKBENCH_TEST_URL || 'http://127.0.0.1:8179/fresh-food-workbench.html';
+const tab = await fetch(browser+'/json/new?about:blank',{method:'PUT'}).then(r=>r.json());
+const ws = new WebSocket(tab.webSocketDebuggerUrl);
+await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+let id=0;
+const pending=new Map();
+ws.onmessage=event=>{
+ const message=JSON.parse(event.data);
+ const resolve=pending.get(message.id);
+ if(resolve) {pending.delete(message.id);resolve(message);}
+};
+function cdp(method,params={}) {
+ return new Promise(resolve=>{
+  const key=++id;
+  pending.set(key,resolve);
+  ws.send(JSON.stringify({id:key,method,params}));
+ });
+}
+async function scenario() {
+ const checks=[];
+ const check=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);};
+ const click=selector=>document.querySelector(selector).click();
+ const nav=page=>click('nav [data-go="'+page+'"]');
+ const set=(form,name,value)=>{
+  const element=$(form).elements[name];
+  element.value=value;
+  element.dispatchEvent(new Event(element.tagName==='SELECT'?'change':'input',{bubbles:true}));
+  if(element.tagName==='SELECT') element.dispatchEvent(new Event('input',{bubbles:true}));
+ };
+ const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
+ const submit=async form=>{$(form).requestSubmit();await wait();};
+ const before=localStorage.getItem(KEY);
+ click('[data-mode]');
+ nav('board');
+ check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
+ nav('quality');
+ check($('qualityRows').querySelectorAll('[data-quality-target]').length===3,'三類過期批次各一');
+ click('#qualityRows [data-quality-target]');
+ set('disposalForm','qty','1');set('disposalForm','operator','王品保');set('disposalForm','reason','逾期演練');
+ await submit('disposalForm');
+ check($('page').textContent.includes('王品保')&&$('message').textContent.includes('DSP-'),'處置入帳與人員留存');
+ nav('ship');
+ check($('shipChoose').textContent.includes('DEMO-FG-002')&&!$('shipChoose').textContent.includes('DEMO-FG-EXPIRED'),'過期成品不在待出貨選單');
+ nav('trace');
+ set('traceForm','mode','fg');set('traceForm','batch','demo-fg-001');await submit('traceForm');
+ check($('page').textContent.includes('DEMO-SF-001')&&$('page').textContent.includes('DEMO-RM-001'),'成品查回半成品與原料');
+ set('traceForm','mode','rm');set('traceForm','batch','demo-rm-003');await submit('traceForm');
+ check($('page').textContent.includes('DEMO-FG-001')&&$('page').textContent.includes('中山門市'),'原料查到成品及門市');
+ nav('plan');
+ check($('planResult').textContent.includes('9,200 g'),'成品試算顯示白飯缺口');
+ click('[data-make-semi="SF-RICE"]');
+ set('planForm','qty','9600');
+ click('[data-replenish="RM-001"]');
+ check($('issueForm').elements.qty.value==='1000','補料依批次餘量預填 1,000 g');
+ await submit('issueForm');
+ check($('planResult').textContent.includes('600 g'),'少量補料後回試算，缺 600 g');
+ click('[data-replenish="RM-001"]');await submit('issueForm');
+ click('[data-preview]');click('[data-finish]');await wait();
+ check($('message').textContent.includes('半成品已入線邊庫存'),'半成品完工入庫成功');
+ nav('plan');set('planForm','code','FG-001');set('planForm','qty','100');
+ click('[data-preview]');click('[data-finish]');await wait();
+ check($('message').textContent.includes('完工已儲存'),'成品扣半成品後完工成功');
+ click('#message [data-ship]');set('shipForm','store','中山門市');set('shipForm','qty','20');await submit('shipForm');
+ check($('shipMetrics').textContent.includes('80 盒'),'出貨 20 盒後剩 80 盒');
+ set('shipForm','store','站前門市');set('shipForm','qty','81');await submit('shipForm');
+ check($('message').textContent.includes('最多可出貨 80 盒')&&$('shipForm').elements.qty.value==='81','超量不出貨且保留欄位');
+ nav('quality');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'視窗無水平溢出');
+ click('[data-mode]');
+ check(localStorage.getItem(KEY)===before,'範例資料隔離');
+ return checks;
+}
+try {
+ for(const width of [1440,390]) {
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===390});
+  await cdp('Page.navigate',{url});
+  await new Promise(resolve=>setTimeout(resolve,500));
+  const {result}=await cdp('Runtime.evaluate',{expression:'('+scenario.toString()+')()',awaitPromise:true,returnByValue:true});
+  if(result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);
+  console.log(width+' px · '+result.result.value.length+' 項通過');
+  for(const check of result.result.value) console.log('  '+check);
+ }
+} finally {
+ ws.close();
+ await fetch(browser+'/json/close/'+tab.id);
+}

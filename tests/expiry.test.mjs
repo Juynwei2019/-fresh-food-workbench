@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const html = readFileSync(new URL('../fresh-food-workbench.html', import.meta.url), 'utf8');
+const source = html.split('<script>')[1].split('</script>')[0];
+const context = vm.createContext({
+ document: { addEventListener() {} },
+ window: { addEventListener() {} },
+ localStorage: { getItem: () => null },
+});
+vm.runInContext(source.replace(/\brender\(\);\s*$/, ''), context);
+const run = code => vm.runInContext(code, context);
+run(`
+ const clock = Date.parse('2026-12-09T15:59:59+00:00');
+ const tomorrow = clock+1000;
+ const today = taiDate(clock);
+ const argsFor = (code,line,qty,expiry=today) => ({code,line,qty,expiry});
+ const make = (db,args,time=clock) => finish(db,args,calculate(db,args,taiDate(time)),time);
+ const findLot = (db,batch) => db.lots.find(l=>l.batch===batch);
+ const findJob = (db,batch) => db.jobs.find(j=>j.batch===batch);
+`);
+
+test('台灣午夜跨日，效期當天仍有效', () => {
+ assert.equal(run('today'), '2026-12-09');
+ assert.equal(run('taiDate(tomorrow)'), '2026-12-10');
+ assert.equal(run('usable({expiry:today},today)'), true);
+ assert.equal(run('usable({expiry:today},taiDate(tomorrow))'), false);
+});
+test('演練資料含三種過期品項與可出貨批次', () => {
+ run('var db=seed(clock)');
+ assert.equal(run("inventoryPositions(db).filter(r=>r.expiry<today).map(r=>item(db,r.code).type).sort().join()"), '半成品,原料,成品');
+ assert.equal(run("available(db,findJob(db,'DEMO-FG-002'),today)"), 25);
+ assert.equal(run("shipped(db,findJob(db,'DEMO-FG-001'))"), 100);
+ assert.equal(run("finishedBalance(db,findJob(db,'DEMO-FG-EXPIRED'))"), 10);
+});
+test('白飯入庫後成品只扣白飯，400 g 餘量可追溯', () => {
+ run('db=seed(clock)');
+ assert.equal(run("lineQty(findLot(db,'DEMO-SF-001'),'A')/SCALE"), 400);
+ assert.equal(run("lineQty(findLot(db,'DEMO-RM-001'),'A')/SCALE"), 8000);
+ assert.equal(run("jobAncestors(db,findJob(db,'DEMO-FG-001')).map(j=>j.batch).join()"), 'DEMO-FG-001,DEMO-SF-001,DEMO-SF-002');
+ assert.equal(run("calculate(db,argsFor('FG-001','A',100),today).rows.find(r=>r.code==='SF-RICE').gap/SCALE"), 9200);
+ assert.equal(run("calculate(db,argsFor('FG-001','A',100),today).rows.find(r=>r.code==='PK-001').demand"), 102);
+});
+test('半成品試算支援小數、跨批 FEFO、產線隔離與扣料', () => {
+ run(`
+  db=seed(clock);
+  var first=findLot(db,'DEMO-RM-001'), second=findLot(db,'DEMO-RM-002');
+  issue(db,first.key,'A',1000*SCALE,clock);
+  issue(db,second.key,'A',600*SCALE,clock);
+  var rice=make(db,argsFor('SF-RICE','A',9600));
+  var fg=make(db,argsFor('FG-001','A',100));
+ `);
+ assert.equal(run('rice.picks.map(p=>p.qty/SCALE).join()'), '9000,600');
+ assert.equal(run("fg.picks.filter(p=>db.lots.find(l=>l.key===p.key).code==='SF-RICE').map(p=>p.qty/SCALE).join()"), '400,9200');
+ assert.equal(run("lineQty(findLot(db,rice.batch),'A')/SCALE"), 400);
+ assert.equal(run("calculate(db,argsFor('SF-RICE','C',0.1234),today).rows[0].demand"), 1234);
+ assert.equal(run("calculate(db,argsFor('FG-001','C',1),today).shortages"), 2);
+});
+test('過期原料不可領料，過期半成品不納入扣料', () => {
+ run('db=seed(clock)');
+ assert.throws(()=>run("issue(db,findLot(db,'DEMO-RM-EXPIRED').key,'A',10000,clock)"),/已過期/);
+ assert.equal(run("calculate(db,argsFor('FG-001','A',1),taiDate(tomorrow)).rows.find(r=>r.code==='SF-RICE').stock"), 0);
+ assert.throws(()=>run("make(db,argsFor('FG-001','A',100))"),/不足/);
+ assert.equal(run("lineQty(findLot(db,'DEMO-SF-001'),'A')"), 4000000);
+});
+test('出貨守衛檢查到期與超量，已出貨量與帳面分開', () => {
+ run("db=seed(clock); var sale=ship(db,'DEMO-FG-002','驗收門市',20,clock)");
+ assert.match(run('sale.id'), /^SHP-20261209-/);
+ assert.throws(()=>run("ship(db,'DEMO-FG-002','驗收門市',6,clock)"),/最多可出貨 5/);
+ assert.throws(()=>run("ship(db,'DEMO-FG-EXPIRED','驗收門市',1,clock)"),/已過期/);
+ assert.equal(run("shipped(db,findJob(db,'DEMO-FG-002'))"), 45);
+ assert.equal(run("finishedBalance(db,findJob(db,'DEMO-FG-002'))"), 5);
+});
+test('三種過期品項處置分別扣帳且可保留部分餘量', () => {
+ run(`
+  db=seed(clock);
+  var pos = batch=>positionId(inventoryPositions(db).find(r=>r.batch===batch));
+  var entry={qty:'1',operator:'品保',reason:'效期已過',action:'報廢'};
+  dispose(db,pos('DEMO-RM-EXPIRED'),{...entry,action:'退貨'},clock);
+  dispose(db,pos('DEMO-SF-EXPIRED'),entry,clock);
+  dispose(db,pos('DEMO-FG-EXPIRED'),entry,clock);
+ `);
+ assert.equal(run("findLot(db,'DEMO-RM-EXPIRED').warehouse/SCALE"), 199);
+ assert.equal(run("lineQty(findLot(db,'DEMO-SF-EXPIRED'),'A')/SCALE"), 9999);
+ assert.equal(run("finishedBalance(db,findJob(db,'DEMO-FG-EXPIRED'))"), 9);
+ assert.equal(run('db.disposals.length'), 3);
+ assert.throws(()=>run("dispose(db,pos('DEMO-FG-EXPIRED'),{...entry,qty:'10'},clock)"),/最多可處置/);
+ assert.throws(()=>run("dispose(db,pos('DEMO-SF-001'),entry,clock)"),/只有已過期/);
+ assert.equal(run('db.disposals.length'), 3);
+});
+test('舊成品保留出貨歷史，補登前暫停出貨，補登後依效期放行', () => {
+ run("db=seed(clock); var old=findJob(db,'DEMO-FG-002'); delete old.expiry");
+ assert.equal(run('available(db,old,today)'), 0);
+ assert.equal(run('finishedBalance(db,old)'), 25);
+ assert.throws(()=>run("ship(db,old.batch,'驗收',1,clock)"),/尚未設定效期/);
+ assert.throws(()=>run("registerLegacyExpiry(db,old.batch,'2025-01-01')"),/不得早於/);
+ run('registerLegacyExpiry(db,old.batch,today)');
+ assert.equal(run('available(db,old,today)'), 25);
+ assert.equal(run('available(db,old,taiDate(tomorrow))'), 0);
+ assert.throws(()=>run('registerLegacyExpiry(db,old.batch,today)'),/只有未設定/);
+});
+test('日期驗證拒絕不存在的日期與過期完工，未扣料', () => {
+ run('db=seed(clock)');
+ assert.equal(run("validDate('2026-02-30')"), false);
+ assert.throws(()=>run("make(db,argsFor('SF-RICE','A',1,'2026-12-08'))"),/有效日期/);
+ assert.equal(run("lineQty(findLot(db,'DEMO-RM-001'),'A')"), 80000000);
+});
+test('扣料預覽跨過午夜，保存時拒絕已到期分配且不扣帳', () => {
+ run(`
+  db=seed(clock);
+  var order=argsFor('FG-001','A',2,taiDate(tomorrow));
+  var beforeMidnight=calculate(db,order,today);
+ `);
+ assert.equal(run('beforeMidnight.shortages'), 0);
+ assert.equal(run('calculate(db,order,taiDate(tomorrow)).shortages'), 1);
+ assert.throws(()=>run('finish(db,order,beforeMidnight,tomorrow)'),/餘量或效期已變更/);
+ assert.equal(run("lineQty(findLot(db,'DEMO-SF-001'),'A')/SCALE"), 400);
+ assert.equal(run("lineQty(findLot(db,'DEMO-SF-002'),'A')/SCALE"), 100);
+});
