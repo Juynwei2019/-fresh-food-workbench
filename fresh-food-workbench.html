@@ -97,10 +97,13 @@ function issue(db,key,line,qty,time=Date.now()) {
  assert(lot.warehouse>=qty,'原料庫餘量不足，目前可領 '+amount(db,lot.code,lot.warehouse/SCALE)+'。');
  lot.lines[line]=add(lineQty(lot,line),qty);
  lot.warehouse-=qty;
- db.issues.push({key,line,qty,time});
+ const id=sequence(db.issues,'id','ISS-'+taiDate(time).replaceAll('-',''));
+ const record={key,line,qty,time,id};
+ db.issues.push(record);
+ return record;
 }
 function sequence(rows,field,prefix) {
- const last = rows.reduce((max,row)=>row[field].startsWith(prefix+'-') ? Math.max(max,Number(row[field].slice(prefix.length+1))||0) : max,0);
+ const last = rows.reduce((max,row)=>row[field]?.startsWith(prefix+'-') ? Math.max(max,Number(row[field].slice(prefix.length+1))||0) : max,0);
  return prefix+'-'+String(last+1).padStart(3,'0');
 }
 function seed() {
@@ -356,30 +359,63 @@ function receiveView() {
   '<div id="otherSupplier" hidden>'+field('其他供應商名稱',input('vendor'))+'</div>'+
   field('效期',input('expiry','','type="date" required'))+
   field('收貨數量',input('qty','','inputmode="decimal" required')),'儲存收貨'))+
-  receiptLookup('warehouse','原料庫存','搜尋品名、品號、批號或供應商')+
-  receiptLookup('receipts','收貨紀錄','搜尋收貨單號、品名、品號、批號或供應商');
+  lotLookup('warehouse','原料庫存','搜尋品名、品號、批號或供應商')+
+  lotLookup('receipts','收貨紀錄','搜尋收貨單號、品名、品號、批號或供應商');
 }
-function receiptLookup(kind,title,hint) {
- return details(title,'<div class="fields">'+field(hint,input('q','','type="search" data-receipt-filter="'+kind+'"'))+
-  '</div><div id="'+kind+'Lookup">'+receiptLookupRows(kind,'')+'</div>',true);
+function lotLookup(kind,title,hint) {
+ return details(title,'<div class="fields">'+field(hint,input('q','','type="search" data-lot-filter="'+kind+'"'))+
+  '</div><div id="'+kind+'Lookup">'+lotLookupRows(kind,'')+'</div>',true);
 }
-function receiptLookupRows(kind,query) {
+function lotLookupRows(kind,query) {
  const search=fold(query.trim());
  const matches=(lot,extra='')=>[lot.code,item(data,lot.code)?.name,lot.batch,lot.vendor,extra]
   .some(value=>fold(value||'').includes(search));
- if(kind==='warehouse') {
-  const lots=data.lots.filter(lot=>matches(lot)).sort(ordered);
+ if(kind==='warehouse'||kind==='issuable') {
+  const lots=(kind==='issuable'?eligible():[...data.lots].sort(ordered)).filter(lot=>matches(lot));
   if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料庫存。</p>';
   return table(['原料','供應商批號','供應商','效期','庫存'],lots.map(lot=>
    [esc(label(data,lot.code)),esc(lot.batch),esc(lot.vendor),esc(lot.expiry),qtyText(lot.code,lot.warehouse/SCALE)]));
  }
  const lots=new Map(data.lots.map(lot=>[lot.key,lot]));
+ if(kind==='issues') {
+  const records=[...data.issues].reverse().filter(r=>matches(lots.get(r.key),[r.id,r.line+' 線',r.line+'線'].join(' ')));
+  if(search&&!records.length) return '<p class="muted">找不到符合條件的領料紀錄。</p>';
+  return table(['領料單號','時間','產線','原料','批次及供應商','數量'],records.map(r=>{
+   const lot=lots.get(r.key);
+   return [esc(r.id||dash),esc(stamp(r.time)),esc(r.line+' 線'),esc(label(data,lot.code)),esc(lotName(lot)),qtyText(lot.code,r.qty/SCALE)];
+  }));
+ }
  const records=[...data.receipts].reverse().filter(record=>matches(lots.get(record.key),record.id));
  if(search&&!records.length) return '<p class="muted">找不到符合條件的收貨紀錄。</p>';
  return receiptRows(records,true);
 }
 function eligible(code) {
- return data.lots.filter(l=>l.code===code&&l.warehouse>0&&usable(l)).sort(ordered);
+ return data.lots.filter(l=>(code===undefined||l.code===code)&&l.warehouse>0&&usable(l)).sort(ordered);
+}
+function issueSupplierOptions(lots,selected='') {
+ const names=[...new Set(lots.map(l=>l.vendor))].sort(byText);
+ return options([['','全部供應商'],...names.map(name=>[name,name])],selected);
+}
+function issueBatchOptions(lots) {
+ return options(lots.length?lots.map(l=>[l.key,lotName(l)+' · '+l.expiry+' · 可領 '+amount(data,l.code,l.warehouse/SCALE)]):
+  [['','沒有可領批次']],lots[0]?.key);
+}
+function prefillIssueQty(lot) {
+ return lot&&issueDraft?.gap?String(Math.min(lot.warehouse,issueDraft.gap)/SCALE):'';
+}
+function refreshIssueChoices(form) {
+ const {code,supplier,key,qty}=form.elements;
+ const lots=eligible(code.value);
+ supplier.innerHTML=issueSupplierOptions(lots,supplier.value);
+ const visibleLots=lots.filter(l=>!supplier.value||l.vendor===supplier.value);
+ key.innerHTML=issueBatchOptions(visibleLots);
+ qty.value=prefillIssueQty(visibleLots[0]);
+}
+function refreshLotLookups() {
+ for(const filter of document.querySelectorAll('[data-lot-filter]')) {
+  const kind=filter.dataset.lotFilter;
+  $(kind+'Lookup').innerHTML=lotLookupRows(kind,filter.value);
+ }
 }
 function issueView() {
  const d=issueDraft||{code:'',line:'A'};
@@ -388,13 +424,12 @@ function issueView() {
  panel(form('issueForm',
   field('原料',select('code',choices('原料',d.code),'required'))+
   field('產線',select('line',lines(d.line)))+
-  field('原料批次',select('key',options([['','請選擇批次'],...availableLots.map(l=>[l.key,lotName(l)+' · '+l.expiry+' · 可領 '+amount(data,l.code,l.warehouse/SCALE)])],''),'required'))+
-  field('領料數量',input('qty','','inputmode="decimal" required')),'儲存領料'))+
- (d.code&&!availableLots.length?'<p class="muted">原料庫沒有可領的有效批次。</p>':'')+
- panel('<h2>近期領料</h2>'+table(['時間','產線','原料','批次及供應商','數量'],[...data.issues].reverse().slice(0,20).map(r=>{
-  const l=data.lots.find(l=>l.key===r.key);
-  return [esc(stamp(r.time)),esc(r.line+' 線'),esc(label(data,l.code)),esc(lotName(l)),qtyText(l.code,r.qty/SCALE)];
- })));
+  field('供應商篩選',select('supplier',issueSupplierOptions(availableLots)))+
+  field('原料批次',select('key',issueBatchOptions(availableLots),'required aria-describedby="issueBatchHint"')+
+   '<small id="issueBatchHint" class="muted">預選最早到期的可領批次，可改選其他批次。</small>')+
+  field('領料數量',input('qty',prefillIssueQty(availableLots[0]),'inputmode="decimal" required')),'儲存領料'))+
+ lotLookup('issuable','原料庫可領批次','搜尋品名、品號、批號或供應商')+
+ lotLookup('issues','領料紀錄','搜尋領料單號、產線、品名、品號、批號或供應商');
 }
 function planView() {
  return panel(form('planForm',
@@ -654,19 +689,20 @@ document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
  if(f?.id==='receiveForm'&&el.name==='supplier') $('otherSupplier').hidden=el.value!=='other';
  if(el.id==='boardPeriod') {boardPeriod=el.value;refreshBoard();}
- if(f?.id==='issueForm'&&(el.name==='code'||el.name==='line')) {
-  const gap=issueDraft?.gap;
-  if(gap&&(el.name==='code'||el.name==='line')) {
-   message('試算補料的原料與產線須與原試算一致。',true);
-   f.elements.code.value=issueDraft.code;f.elements.line.value=issueDraft.line;return;
-  }
-  issueDraft={code:f.elements.code.value,line:f.elements.line.value};
-  const previousQty=f.elements.qty.value;
-  sync();render();$('issueForm').elements.qty.value=previousQty;
+ if(f?.id==='issueForm'&&(el.name==='code'||el.name==='line')&&issueDraft?.gap) {
+  message('試算補料的原料與產線須與原試算一致。',true);
+  f.elements.code.value=issueDraft.code;
+  f.elements.line.value=issueDraft.line;
+  return;
+ }
+ if(f?.id==='issueForm'&&(el.name==='code'||el.name==='supplier')) {
+  if(el.name==='code') f.elements.supplier.value='';
+  sync();
+  refreshIssueChoices(f);
+  refreshLotLookups();
  }
  if(f?.id==='issueForm'&&el.name==='key'&&issueDraft?.gap) {
-  const lot=data.lots.find(l=>l.key===el.value);
-  if(lot) f.elements.qty.value=String(Math.min(lot.warehouse,issueDraft.gap)/SCALE);
+  f.elements.qty.value=prefillIssueQty(data.lots.find(l=>l.key===el.value));
  }
  if(el.id==='only') {plan.only=el.checked;showPlanResult();}
  if(el.id==='shipChoose') openShipment(el.value);
@@ -677,9 +713,9 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
- if(el.dataset.receiptFilter) {
-  const kind=el.dataset.receiptFilter;
-  $(kind+'Lookup').innerHTML=receiptLookupRows(kind,el.value);
+ if(el.dataset.lotFilter) {
+  const kind=el.dataset.lotFilter;
+  $(kind+'Lookup').innerHTML=lotLookupRows(kind,el.value);
  }
  if(el.form?.id==='planForm') {setPlan(el.form);showPlanResult();message('');}
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
@@ -701,21 +737,18 @@ document.addEventListener('submit',async event=>{
     const lot=data.lots.find(l=>l.key===r.key);
     form.reset();
     $('otherSupplier').hidden=true;
-    for(const filter of document.querySelectorAll('[data-receipt-filter]')) {
-     const kind=filter.dataset.receiptFilter;
-     $(kind+'Lookup').innerHTML=receiptLookupRows(kind,filter.value);
-    }
+    refreshLotLookups();
     message('收貨已儲存，收貨單號 '+r.id+'，供應商批號 '+lot.batch);break;
    }
    case 'issueForm': {
     const returnToPlan=Boolean(issueDraft?.gap);
     const key=f.get('key'), line=val('line'), qty=units(val('qty'));
     assert(key,'請選擇可領料的原料批次。');
-    await commit(db=>issue(db,key,line,qty));
+    const record=await commit(db=>issue(db,key,line,qty));
     preview=null;
     if(returnToPlan) go('plan');
-    else render();
-    message('領料已入帳 · '+line+' 線');break;
+    else {refreshIssueChoices(form);refreshLotLookups();}
+    message('領料已入帳 · '+line+' 線 · 領料單號 '+record.id);break;
    }
    case 'planForm':
     setPlan(form);sync();calculate(data,planArgs());showPlanResult();message('');break;
