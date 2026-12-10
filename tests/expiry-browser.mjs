@@ -33,6 +33,22 @@ async function scenario() {
  const submit=async form=>{$(form).requestSubmit();await wait();};
  const before=localStorage.getItem(KEY);
  click('[data-mode]');
+ click('#page [data-go="rawStock"]');
+ check($('warehouseLookup')&&document.querySelector('nav [data-go="rawStock"]').hasAttribute('aria-current'),
+  '首頁與導覽皆提供獨立原料庫存');
+ const rawLookup=batch=>{
+  const query=document.querySelector('[data-lot-filter="warehouse"]');
+  query.value=batch;query.dispatchEvent(new Event('input',{bubbles:true}));
+  return [...$('warehouseLookup').querySelectorAll('tbody tr')];
+ };
+ const expiredRaw=rawLookup('demo-rm-expired');
+ check(expiredRaw.length===1&&expiredRaw[0].cells[4].textContent==='200 g'&&expiredRaw[0].cells[5].textContent==='0 g',
+  '原料庫存可按批號搜尋，過期原料帳面 200 g、可領 0 g');
+ click('#warehouseLookup [data-trace]');
+ check($('traceForm').elements.batch.value==='DEMO-RM-EXPIRED','原料庫存可直接查批號');
+ nav('receive');
+ check(!$('warehouseLookup')&&$('receiptsLookup')&&document.querySelector('#page [data-go="rawStock"]'),
+  '收貨頁保留登錄與紀錄，並提供庫存捷徑');
  nav('board');
  check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
  click('[data-warehouse-alerts]');
@@ -57,7 +73,7 @@ async function scenario() {
  nav('ship');
  check($('shipChoose').textContent.includes('DEMO-FG-002')&&!$('shipChoose').textContent.includes('DEMO-FG-EXPIRED'),'過期成品不在待出貨選單');
  nav('trace');
- set('traceForm','mode','fg');set('traceForm','batch','demo-fg-001');await submit('traceForm');
+ set('traceForm','mode','fg');set('traceForm','code','');set('traceForm','batch','demo-fg-001');await submit('traceForm');
  check($('page').textContent.includes('DEMO-SF-001')&&$('page').textContent.includes('DEMO-RM-001'),'成品查回半成品與原料');
  set('traceForm','mode','rm');set('traceForm','batch','demo-rm-003');await submit('traceForm');
  check($('page').textContent.includes('DEMO-FG-001')&&$('page').textContent.includes('中山門市'),'原料查到成品及門市');
@@ -79,6 +95,10 @@ async function scenario() {
  check($('shipMetrics').textContent.includes('80 盒'),'出貨 20 盒後剩 80 盒');
  set('shipForm','store','站前門市');set('shipForm','qty','81');await submit('shipForm');
  check($('message').textContent.includes('最多可出貨 80 盒')&&$('shipForm').elements.qty.value==='81','超量不出貨且保留欄位');
+ nav('rawStock');
+ const issuedRaw=rawLookup('demo-rm-001');
+ check(issuedRaw.length===1&&issuedRaw[0].cells[4].textContent==='0 g','領料後原料庫存反映最新餘量');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'原料庫存無水平溢出');
  nav('quality');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'視窗無水平溢出');
  click('[data-mode]');
