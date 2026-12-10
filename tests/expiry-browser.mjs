@@ -35,7 +35,20 @@ async function scenario() {
  click('[data-mode]');
  nav('board');
  check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
- nav('quality');
+ click('[data-warehouse-alerts]');
+ const filters=name=>document.querySelector('[data-warehouse-filter][name="'+name+'"]');
+ const filter=(name,value)=>{
+  const control=filters(name);control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ const warehouseRows=() => [...$('qualityRows').querySelectorAll('tbody tr')];
+ check(filters('status').value==='alerts'&&warehouseRows().every(row=>row.cells[4].textContent!=='有效'),'看板直達倉庫效期提醒');
+ filter('type','半成品');filter('location','A');filter('status','已過期未處置');
+ const expired=warehouseRows();
+ check(expired.length===1&&expired[0].cells[0].textContent.includes('DEMO-SF-EXPIRED')&&expired[0].cells[5].textContent==='10,000 g'&&expired[0].cells[6].textContent==='0 g',
+  '半成品依庫位和效期篩選，列出帳面 10,000 g 與可用 0 g');
+ filter('type','成品');filter('location','FG');filter('status','');
+ check(warehouseRows().length===2&&warehouseRows().some(row=>row.cells[0].textContent.includes('DEMO-FG-002')),'成品庫同時列出可出貨及過期批次');
+ filter('type','');filter('location','');filter('status','');
  check($('qualityRows').querySelectorAll('[data-quality-target]').length===3,'三類過期批次各一');
  click('#qualityRows [data-quality-target]');
  set('disposalForm','qty','1');set('disposalForm','operator','王品保');set('disposalForm','reason','逾期演練');
