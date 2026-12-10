@@ -99,10 +99,37 @@ async function scenario() {
  nav('ship');
  check($('shipChoose').textContent.includes('DEMO-FG-002')&&!$('shipChoose').textContent.includes('DEMO-FG-EXPIRED'),'過期成品不在待出貨選單');
  nav('trace');
- set('traceForm','mode','fg');set('traceForm','code','');set('traceForm','batch','demo-fg-001');await submit('traceForm');
- check($('page').textContent.includes('DEMO-SF-001')&&$('page').textContent.includes('DEMO-RM-001'),'成品查回半成品與原料');
- set('traceForm','mode','rm');set('traceForm','batch','demo-rm-003');await submit('traceForm');
- check($('page').textContent.includes('DEMO-FG-001')&&$('page').textContent.includes('中山門市'),'原料查到成品及門市');
+ const traceSearch=async(mode,keyword)=>{
+  set('traceForm','mode',mode);set('traceForm','code','');set('traceForm','batch',keyword);
+  await submit('traceForm');
+ };
+ const traceRows=()=>[...document.querySelectorAll('[data-trace-select]')].filter(el=>!el.closest('#traceSelected'));
+ await traceSearch('all','');
+ check(traceRows().length===data.jobs.length+data.lots.filter(l=>!l.source).length&&!$('traceSelected'),'空白關鍵字列出所有批號，半成品不重複');
+ await traceSearch('all','咖哩飯');
+ check(traceRows().length===3&&!$('traceSelected'),'品名關鍵字列出所有匹配成品並等待選批');
+ await traceSearch('fg','demo-fg-00');
+ check(traceRows().length===2,'批號片段不分大小寫');
+ traceRows().find(el=>el.dataset.traceId==='DEMO-FG-001').click();
+ check($('traceGraphTitle').textContent.includes('DEMO-FG-001')&&document.querySelector('.trace-layout').textContent.includes('DEMO-SF-001')&&
+  document.querySelector('.trace-layout').textContent.includes('DEMO-RM-001')&&document.querySelector('.trace-layout').textContent.includes('中山門市'),
+  '成品圖連結半成品、原料批次及出貨門市');
+ document.querySelector('.trace-layout [data-trace-id="DEMO-SF-001"]').click();
+ check($('traceGraphTitle').textContent.includes('DEMO-SF-001'),'點選圖內半成品改看該批');
+ await traceSearch('rm','安心肉品');
+ check(traceRows().length===1,'可用供應商關鍵字查找原料');
+ traceRows()[0].click();
+ const graph=document.querySelector('.trace-layout');
+ check(graph.textContent.includes('DEMO-FG-001')&&graph.textContent.includes('中山門市')&&graph.textContent.includes('RCV-'),'原料圖從收貨連到成品及門市');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'追溯圖無水平溢出');
+ receipt(data,{code:'RM-003',batch:'DEMO-RM-003',vendor:'另一家供應商',qty:SCALE,expiry:taiDate()});
+ await traceSearch('rm','demo-rm-003');
+ check(traceRows().length===2,'同批號不同供應商分列');
+ traceRows().find(el=>el.closest('tr').textContent.includes('另一家供應商')).click();
+ check($('traceSelected').textContent.includes('另一家供應商')&&!$('traceSelected').textContent.includes('中山門市'),
+  '同批號可精確選擇供應商且不混入其他批次流向');
+ await traceSearch('all','沒有這個批號');
+ check(traceRows().length===0&&!$('traceSelected')&&$('page').textContent.includes('找不到符合條件'),'無結果時清除上一張追溯圖');
  nav('plan');
  check($('planResult').textContent.includes('9,200 g'),'成品試算顯示白飯缺口');
  click('[data-make-semi="SF-RICE"]');
