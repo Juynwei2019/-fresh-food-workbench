@@ -27,6 +27,7 @@ const LINES = ['A','B','C'];
 const SUPPLIERS = ['台灣良米','禾田米業','安心肉品','日和食品','晨鮮農產'];
 const STORES = ['中山門市','松江門市','站前門市'];
 const TYPES = ['成品','半成品','原料','包材'];
+const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
  home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
  ship:['成品出貨','↗'], trace:['批號追溯','⌕'], rawStock:['原料庫存','▥'], stock:['線邊庫存','▥'], quality:['倉庫庫存與效期','◷'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
@@ -81,7 +82,7 @@ function receipt(db, entry, time=Date.now()) {
  const date=taiDate(time).replaceAll('-','');
  const prefix='LOT-'+date;
  const batch=entry.batch||sequence(db.lots.filter(l=>l.batch.startsWith(prefix+'-')&&/^\d{3,12}$/.test(l.batch.slice(prefix.length+1))),'batch',prefix);
- assert(['原料','包材'].includes(item(db,code)?.type),'請選擇原料或包材。');
+ assert(MATERIAL_TYPES.includes(item(db,code)?.type),'請選擇原料或包材。');
  assert(batch && vendor,'請填寫供應商批號與供應商名稱。');
  assert(validDate(expiry),'請填寫有效效期。');
  integer(qty,'收貨量');
@@ -97,9 +98,9 @@ function issue(db,key,line,qty,time=Date.now()) {
  const lot = db.lots.find(l=>l.key===key);
  assert(LINES.includes(line),'請選擇產線。');
  integer(qty,'領料量');
- assert(lot&&item(db,lot.code)?.type==='原料','找不到可領料的原料批次。');
+ assert(lot&&MATERIAL_TYPES.includes(item(db,lot.code)?.type),'找不到可領料的原料或包材批次。');
  assert(usable(lot,taiDate(time)),'原料批次已過期，效期為 '+lot.expiry+'。');
- assert(lot.warehouse>=qty,'原料庫餘量不足，目前可領 '+amount(db,lot.code,lot.warehouse/SCALE)+'。');
+ assert(lot.warehouse>=qty,stockLocation(materialLocation(db,lot.code))+'餘量不足，目前可領 '+amount(db,lot.code,lot.warehouse/SCALE)+'。');
  lot.lines[line]=add(lineQty(lot,line),qty);
  lot.warehouse-=qty;
  const id=sequence(db.issues,'id','ISS-'+taiDate(time).replaceAll('-',''));
@@ -287,6 +288,8 @@ const button=(txt,attrs='',style='')=>'<button type="button" class="'+style+'" '
 const openTrace=(mode,batch,code)=>'<button type="button" data-trace="'+mode+'" data-batch="'+esc(batch)+'" data-code="'+esc(code)+'">查看批次</button>';
 const options=(items,selected)=>items.map(([v,t])=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(t)+'</option>').join('');
 const choices=(type,selected,empty=true)=>options([...(empty?[['','請選擇']]:[]),...data.items.filter(i=>!type||i.type===type).map(i=>[i.code,i.name+' · '+i.code])],selected);
+const materialChoices=selected=>options([['','請選擇原料或包材']],'')+
+ MATERIAL_TYPES.map(type=>'<optgroup label="'+type+'">'+choices(type,selected,false)+'</optgroup>').join('');
 const lines=selected=>options(LINES.map(l=>[l,l+' 線']),selected);
 const field=(name,control)=>'<label>'+name+control+'</label>';
 const input=(name,value='',attrs='')=>'<input name="'+name+'" value="'+esc(value)+'" '+attrs+'>';
@@ -314,8 +317,8 @@ function render() {
 function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
- '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('rawStock','依品項、批號或供應商查原料庫餘量','查原料庫 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('quality','查詢原料、包材、半成品與成品的帳面量與可用量','查倉庫 →')+tile('stock','查詢 A、B、C 線庫存與異動','查線邊 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('rawStock','依品項、批號或供應商查原料及包材庫餘量','查原料庫 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('quality','查詢原料、包材、半成品與成品的帳面量與可用量','查倉庫 →')+tile('stock','查詢 A、B、C 線庫存與異動','查線邊 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
 }
 function boardView() {
@@ -367,7 +370,7 @@ function boardResults() {
 function inventoryPositions(db) {
  const rows=[];
  for(const lot of db.lots) {
-  if(lot.warehouse>0) rows.push({...lot,location:item(db,lot.code).type==='包材'?'PK':'WH',balance:lot.warehouse,scale:SCALE});
+  if(lot.warehouse>0) rows.push({...lot,location:materialLocation(db,lot.code),balance:lot.warehouse,scale:SCALE});
   for(const line of LINES) if(lineQty(lot,line)>0) rows.push({...lot,location:line,balance:lineQty(lot,line),scale:SCALE});
  }
  for(const job of db.jobs.filter(j=>item(db,j.code).type==='成品')) {
@@ -376,6 +379,7 @@ function inventoryPositions(db) {
  }
  return rows;
 }
+const materialLocation=(db,code)=>item(db,code)?.type==='包材'?'PK':'WH';
 const stockLocation=location=>({WH:'原料庫',PK:'包材庫',FG:'成品庫'}[location]||location+' 線');
 const positionId=row=>JSON.stringify([row.location,row.key]);
 function dispose(db,target,entry,time=Date.now()) {
@@ -444,8 +448,7 @@ function receiptRows(records,includeLot=false) {
 }
 function receiveView() {
  return panel(form('receiveForm',
-  field('收貨品項',select('code',options([['','請選擇原料或包材']],'')+
-   ['原料','包材'].map(type=>'<optgroup label="'+type+'">'+choices(type,'',false)+'</optgroup>').join(''),'required'))+
+  field('收貨品項',select('code',materialChoices(''),'required'))+
   field('供應商批號',input('batch','','placeholder="留空時自動產生" aria-describedby="receiptBatchHint"')+
    '<small id="receiptBatchHint" class="muted">有送貨單批號時，可直接輸入原批號。</small>')+
   field('供應商名稱',select('supplier',options([['','請選擇'],...SUPPLIERS.map(name=>[name,name]),['other','其他供應商']],''),'required'))+
@@ -456,7 +459,7 @@ function receiveView() {
   lotLookup('receipts','收貨紀錄','搜尋收貨單號、品名、品號、批號或供應商');
 }
 function rawStockView() {
- return panel('<div class="row spread"><p class="muted">查看原料庫各批次的帳面量與可領量。</p>'+
+ return panel('<div class="row spread"><p class="muted">查看原料庫與包材庫各批次的帳面量與可領量。</p>'+
   '<div class="row">'+button('原料收貨','data-go="receive"')+button('領料入線','data-go="issue"')+'</div></div>'+
   lotSearch('warehouse','搜尋品名、品號、批號或供應商'));
 }
@@ -473,15 +476,19 @@ function lotLookupRows(kind,query) {
   .some(value=>fold(value||'').includes(search));
  if(kind==='warehouse'||kind==='issuable') {
   const warehouse=kind==='warehouse', today=taiDate();
-  const lots=(warehouse?data.lots.filter(l=>item(data,l.code)?.type==='原料').sort(ordered):eligible()).filter(lot=>matches(lot));
-  if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料庫存。</p>';
-  const headers=['原料','供應商批號','供應商','效期',warehouse?'帳面量':'可領量'];
-  if(warehouse) headers.push('可領量','作業');
+  const lots=(warehouse?data.lots.filter(l=>MATERIAL_TYPES.includes(item(data,l.code)?.type)).sort(ordered):eligible()).filter(lot=>matches(lot,item(data,lot.code).type+' '+stockLocation(materialLocation(data,lot.code))));
+  if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料或包材批次。</p>';
+  const headers=['品項','供應商批號','供應商','效期',warehouse?'帳面量':'可領量'];
+  if(warehouse) headers.push('可領量');
+  headers.push('類別','庫位');
+  if(warehouse) headers.push('作業');
   return table(headers,lots.map(lot=>{
    const valid=usable(lot,today);
    const row=[esc(label(data,lot.code)),esc(lot.batch),esc(lot.vendor),
     esc(lot.expiry)+(valid?'':' <span class="board-expired">已過期</span>'),qtyText(lot.code,lot.warehouse/SCALE)];
-   if(warehouse) row.push(qtyText(lot.code,valid?lot.warehouse/SCALE:0),openTrace('rm',lot.batch,lot.code));
+   if(warehouse) row.push(qtyText(lot.code,valid?lot.warehouse/SCALE:0));
+   row.push(esc(item(data,lot.code).type),stockLocation(materialLocation(data,lot.code)));
+   if(warehouse) row.push(openTrace('rm',lot.batch,lot.code));
    return row;
   }));
  }
@@ -489,7 +496,7 @@ function lotLookupRows(kind,query) {
  if(kind==='issues') {
   const records=[...data.issues].reverse().filter(r=>matches(lots.get(r.key),[r.id,r.line+' 線',r.line+'線'].join(' ')));
   if(search&&!records.length) return '<p class="muted">找不到符合條件的領料紀錄。</p>';
-  return table(['領料單號','時間','產線','原料','批次及供應商','數量'],records.map(r=>{
+  return table(['領料單號','時間','產線','品項','批次及供應商','數量'],records.map(r=>{
    const lot=lots.get(r.key);
    return [esc(r.id||dash),esc(stamp(r.time)),esc(r.line+' 線'),esc(label(data,lot.code)),esc(lotName(lot)),qtyText(lot.code,r.qty/SCALE)];
   }));
@@ -499,7 +506,7 @@ function lotLookupRows(kind,query) {
  return receiptRows(records,true);
 }
 function eligible(code) {
- return data.lots.filter(l=>item(data,l.code)?.type==='原料'&&(code===undefined||l.code===code)&&l.warehouse>0&&usable(l)).sort(ordered);
+ return data.lots.filter(l=>MATERIAL_TYPES.includes(item(data,l.code)?.type)&&(code===undefined||l.code===code)&&l.warehouse>0&&usable(l)).sort(ordered);
 }
 function issueSupplierOptions(lots,selected='') {
  const names=[...new Set(lots.map(l=>l.vendor))].sort(byText);
@@ -531,13 +538,13 @@ function issueView() {
  const availableLots=eligible(d.code);
  return (d.gap?panel('<div class="row spread"><strong>試算補料 · 缺 '+qtyText(d.code,d.gap/SCALE)+'</strong>'+button('返回試算','data-go="plan"')+'</div>'):'')+
  panel(form('issueForm',
-  field('原料',select('code',choices('原料',d.code),'required'))+
+  field('領料品項',select('code',materialChoices(d.code),'required'))+
   field('產線',select('line',lines(d.line)))+
   field('供應商篩選',select('supplier',issueSupplierOptions(availableLots)))+
-  field('原料批次',select('key',issueBatchOptions(availableLots),'required aria-describedby="issueBatchHint"')+
+  field('領料批次',select('key',issueBatchOptions(availableLots),'required aria-describedby="issueBatchHint"')+
    '<small id="issueBatchHint" class="muted">預選最早到期的可領批次，可改選其他批次。</small>')+
   field('領料數量',input('qty',prefillIssueQty(availableLots[0]),'inputmode="decimal" required')),'儲存領料'))+
- lotLookup('issuable','原料庫可領批次','搜尋品名、品號、批號或供應商')+
+ lotLookup('issuable','原料與包材可領批次','搜尋品名、品號、批號或供應商')+
  lotLookup('issues','領料紀錄','搜尋領料單號、產線、品名、品號、批號或供應商');
 }
 function productionExpiry(code) {return shiftDate(taiDate(),(item(data,code)?.shelfDays||1)-1);}
@@ -661,7 +668,8 @@ function sumUnits(rows,getCode,getQty) {
 function rawTrace(lot) {
  if(item(data,lot.code).type==='包材') {
   return details(label(data,lot.code)+' · '+lotName(lot),'<p>效期 '+esc(lot.expiry)+' · 包材庫帳面量 '+
-   qtyText(lot.code,lot.warehouse/SCALE)+'</p>'+
+   qtyText(lot.code,lot.warehouse/SCALE)+' · '+
+   LINES.map(line=>line+' 線 '+qtyText(lot.code,lineQty(lot,line)/SCALE)).join(' · ')+'</p>'+
    receiptRows(data.receipts.filter(r=>r.key===lot.key)),true);
  }
  const jobs=data.jobs.filter(j=>item(data,j.code).type==='成品'&&
@@ -696,8 +704,8 @@ function stockResults() {
   ...data.issues.filter(r=>r.line===stockLine).map(r=>({...r,kind:'領料入線'})),
   ...data.jobs.filter(j=>j.line===stockLine).flatMap(j=>j.picks.map(p=>({...p,time:j.time,kind:'完工扣料 · '+j.batch,qty:-p.qty})))
  ].sort((a,b)=>b.time-a.time);
- return table(['原料','批號','供應商','效期','線邊餘量'],lots.map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry)+(usable(l)?'':' <span class="short">已過期</span>'),qtyText(l.code,lineQty(l,stockLine)/SCALE)]))+
- details('歷史異動 · '+stockLine+' 線',table(['時間','作業','原料','批號與供應商','異動量'],moves.flatMap(r=>{
+ return table(['品項','批號','供應商','效期','線邊餘量'],lots.map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry)+(usable(l)?'':' <span class="short">已過期</span>'),qtyText(l.code,lineQty(l,stockLine)/SCALE)]))+
+ details('歷史異動 · '+stockLine+' 線',table(['時間','作業','品項','批號與供應商','異動量'],moves.flatMap(r=>{
   const l=data.lots.find(l=>l.key===r.key);
   return matches(l)&&status(l)?[[esc(stamp(r.time)),esc(r.kind),esc(label(data,l.code)),esc(lotName(l)),(r.qty>0?'+':'')+qtyText(l.code,r.qty/SCALE)]]:[];
  })));

@@ -119,7 +119,7 @@ test('扣料預覽跨過午夜，保存時拒絕已到期分配且不扣帳', ()
  assert.equal(run("lineQty(findLot(db,'DEMO-SF-001'),'A')/SCALE"), 400);
  assert.equal(run("lineQty(findLot(db,'DEMO-SF-002'),'A')/SCALE"), 100);
 });
-test('包材共用收貨配號、庫位及效期處置，原料領料排除包材', () => {
+test('包材收貨及領料共用配號，依庫位管理效期及處置', () => {
  run(`
   db=base();
   var packaging={code:'PK-001',batch:'',vendor:'包材供應商',qty:500*SCALE,expiry:today};
@@ -131,8 +131,13 @@ test('包材共用收貨配號、庫位及效期處置，原料領料排除包�
  assert.equal(run('packagingReceipt.id'), 'RCV-20261209-001');
  assert.equal(run('inventoryPositions(db)[0].location'), 'PK');
  assert.equal(run('packagingLot.warehouse/SCALE'), 600);
- assert.throws(()=>run("issue(db,packagingLot.key,'A',10000,clock)"),/可領料的原料/);
+ assert.throws(()=>run("issue(db,packagingLot.key,'A',601*SCALE,clock)"),/包材庫餘量不足/);
+ assert.equal(run("lineQty(packagingLot,'A')"), 0);
+ assert.equal(run("issue(db,packagingLot.key,'A',100*SCALE,clock).id"), 'ISS-20261209-001');
+ assert.equal(run("lineQty(packagingLot,'A')/SCALE"), 100);
+ assert.equal(run('packagingLot.warehouse/SCALE'), 500);
+ assert.throws(()=>run("issue(db,packagingLot.key,'B',10000,tomorrow)"),/批次已過期/);
  assert.throws(()=>run("receipt(db,{...packaging,batch:packagingLot.batch,expiry:taiDate(tomorrow)},clock)"),/效期必須一致/);
  run(`dispose(db,positionId(inventoryPositions(db)[0]),{qty:'50',operator:'品保',reason:'過期',action:'退貨'},tomorrow)`);
- assert.equal(run('packagingLot.warehouse/SCALE'), 550);
+ assert.equal(run('packagingLot.warehouse/SCALE'), 450);
 });
