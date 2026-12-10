@@ -130,6 +130,26 @@ async function scenario() {
   '同批號可精確選擇供應商且不混入其他批次流向');
  await traceSearch('all','沒有這個批號');
  check(traceRows().length===0&&!$('traceSelected')&&$('page').textContent.includes('找不到符合條件'),'無結果時清除上一張追溯圖');
+ click('[data-trace-tab="store"]');
+ const searchStores=async keyword=>{set('traceStoreForm','keyword',keyword);await submit('traceStoreForm');};
+ check(document.querySelectorAll('[data-trace-store]').length===3,'門市追蹤列出有出貨的三家門市');
+ await searchStores('中山');
+ check(document.querySelectorAll('[data-trace-store]').length===1,'可按門市名稱片段搜尋');
+ click('[data-trace-store="中山門市"]');
+ const storeDetails=()=>$('traceStoreTitle').closest('section');
+ check(storeDetails().textContent.includes('60 盒')&&storeDetails().textContent.includes('DEMO-FG-001')&&
+  !storeDetails().textContent.includes('松江門市'),'門市明細顯示該門市的出貨批號與數量');
+ storeDetails().querySelector('[data-trace-select]').click();
+ check($('traceGraphTitle').textContent.includes('DEMO-FG-001'),'從門市出貨可開啟批次追溯圖');
+ click('.trace-layout [data-trace-store="松江門市"]');
+ check($('traceStoreTitle').textContent.includes('松江門市')&&storeDetails().textContent.includes('40 盒'),'從圖中的出貨節點可切到另一家門市');
+ ship(data,'DEMO-FG-002','臺北測試取貨點',1);
+ await searchStores('臺北測試');
+ click('[data-trace-store="臺北測試取貨點"]');
+ check(storeDetails().textContent.includes('1 盒')&&storeDetails().textContent.includes('DEMO-FG-002'),'自訂收貨對象可追蹤實際出貨');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'門市出貨明細無水平溢出');
+ await searchStores('不存在的門市');
+ check(!$('traceStoreTitle')&&$('page').textContent.includes('找不到符合條件'),'門市無結果時清除舊明細');
  nav('plan');
  check($('planResult').textContent.includes('9,200 g'),'成品試算顯示白飯缺口');
  click('[data-make-semi="SF-RICE"]');

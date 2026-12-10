@@ -247,6 +247,7 @@ try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
 let demonstration=false, page='home', busy=false;
 let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview=null;
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', traceCode='', traceSelection=null;
+let traceTab='batch', storeQuery='', traceStore='';
 let boardPeriod='today', qualityQuery='', qualityTarget='';
 let warehouseFilters={type:'',location:'',status:''};
 let stockLine='A', stockQuery='', stockFilter='all', editing='', bomEditing='';
@@ -646,7 +647,42 @@ function jobDetail(j) {
 function jobsView() {
  return data.jobs.length?[...data.jobs].reverse().map(j=>details(j.batch+' · '+j.line+' 線 · '+amount(data,j.code,j.qty),jobDetail(j),j.batch===jobBatch)).join(''):panel('<p class="muted">目前沒有完工紀錄。</p>');
 }
+const traceStoreAction=name=>'data-trace-store="'+esc(name)+'"';
+function storeTraceView() {
+ const jobs=new Map(data.jobs.map(job=>[job.batch,job]));
+ const byStore=new Map();
+ for(const record of data.shipments) {
+  if(!byStore.has(record.to)) byStore.set(record.to,[]);
+  byStore.get(record.to).push(record);
+ }
+ const keyword=fold(storeQuery);
+ const stores=[...byStore].filter(([name])=>fold(name).includes(keyword)).sort(([a],[b])=>byText(a,b));
+ const rows=(byStore.get(traceStore)||[]).slice().sort((a,b)=>b.time-a.time||byText(b.id,a.id));
+ const batches=records=>new Set(records.map(r=>r.batch)).size;
+ const quantity=records=>sumUnits(records,r=>jobs.get(r.batch)?.code,r=>r.qty);
+ return panel(form('traceStoreForm',field('門市或收貨對象',input('keyword',storeQuery,'type="search" placeholder="例如 中山"')),'搜尋門市'))+
+ panel('<h2>門市與收貨對象 · '+num(stores.length)+' 筆</h2>'+
+  (stores.length?table(['收貨對象','成品批次','出貨筆數','已出貨量','作業'],stores.map(([name,records])=>[
+   esc(name),num(batches(records))+' 批',num(records.length)+' 筆',esc(quantity(records)),
+   button('查看門市',traceStoreAction(name)+(name===traceStore?' aria-current="true"':''))
+  ])):'<p class="muted">找不到符合條件且有出貨紀錄的收貨對象。</p>'))+
+ (rows.length?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
+  metrics([['出貨批次',num(batches(rows))+' 批'],['出貨紀錄',num(rows.length)+' 筆'],['已出貨量',quantity(rows)]])+
+  table(['出貨單號','出貨時間','成品批號','品項','出貨量','作業'],rows.map(r=>{
+   const job=jobs.get(r.batch);
+   return [esc(r.id),esc(stamp(r.time)),esc(r.batch),job?esc(label(data,job.code)):dash,
+    job?qtyText(job.code,r.qty):num(r.qty),
+    job?button('追溯此批','data-trace-select="fg" data-trace-id="'+esc(job.batch)+'"'):dash];
+  })))
+ :'');
+}
 function traceView() {
+ const tabs='<div class="row" style="margin-bottom:12px" aria-label="追溯方式">'+
+  button('按批號追溯','data-trace-tab="batch" aria-pressed="'+(traceTab==='batch')+'"',traceTab==='batch'?'primary':'')+
+  button('按門市追蹤','data-trace-tab="store" aria-pressed="'+(traceTab==='store')+'"',traceTab==='store'?'primary':'')+'</div>';
+ return tabs+(traceTab==='store'?storeTraceView():batchTraceView());
+}
+function batchTraceView() {
  const selected=traceSelection&&traceRecord(traceSelection.mode,traceSelection.id);
  const results=traceCandidates(traceMode).filter(({record})=>{
   const keyword=fold(traceBatch);
@@ -696,7 +732,7 @@ function traceGraph(mode,root) {
   return {kind,id:traceId(kind,record),title:record.batch,caption:[type,label(data,record.code),...context,caption].filter(Boolean).join(' · ')};
  };
  const transaction=(kind,record,code,scale,extra='')=>({
-  title:record.id||kind,
+  title:record.id||kind, store:kind==='出貨'?record.to:'',
   caption:[kind,extra,amount(data,code,record.qty/scale),stamp(record.time)].filter(Boolean).join(' · ')
  });
  const upstream=(kind,record,seen)=>{
@@ -728,6 +764,7 @@ function traceGraph(mode,root) {
  function node(record,children=[]) {
   const body='<strong>'+esc(record.title)+'</strong><small>'+esc(record.caption)+'</small>';
   const card=record.kind?'<button type="button" class="trace-node" data-trace-select="'+record.kind+'" data-trace-id="'+esc(record.id)+'">'+body+'</button>':
+   record.store?'<button type="button" class="trace-node" '+traceStoreAction(record.store)+'>'+body+'</button>':
    '<div class="trace-node">'+body+'</div>';
   return '<li>'+card+(children.length?'<ul>'+children.join('')+'</ul>':'')+'</li>';
  }
@@ -743,7 +780,7 @@ function traceGraph(mode,root) {
  }
  const branch=(title,follow)=>'<section><h3>'+title+'</h3><ul class="trace-tree">'+tree(mode,root,'選定批次',follow,new Set(),true)+'</ul></section>';
  return panel('<h2 id="traceGraphTitle" tabindex="-1">追溯關聯圖 · '+esc(root.batch)+'</h2>'+
-  '<p class="muted">從選定批次分別展開上游來源與下游流向。點選其他批次可切換追溯對象。</p>'+
+  '<p class="muted">從選定批次分別展開上游來源與下游流向。可點選批次切換追溯對象，或點選出貨節點查看門市。</p>'+
   '<div class="trace-layout">'+branch('上游來源',upstream)+branch('下游流向',downstream)+'</div>');
 }
 function sumUnits(rows,getCode,getQty) {
@@ -881,11 +918,20 @@ document.addEventListener('click',async event=>{
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardPeriod=demonstration?'all':'today';
+   traceTab='batch';storeQuery='';traceStore='';
    qualityTarget='';qualityQuery='';warehouseFilters={type:'',location:'',status:''};
    stockLine='A'; stockQuery=''; stockFilter='all'; editing=''; bomEditing='';
    go('home');
   }
+  if('traceTab' in d) {traceTab=d.traceTab;go('trace');}
+  if('traceStore' in d) {
+   if(traceTab!=='store') storeQuery='';
+   traceTab='store';traceStore=d.traceStore;go('trace');
+   $('traceStoreTitle')?.focus();
+   $('traceStoreTitle')?.scrollIntoView({block:'start'});
+  }
   if('trace' in d) {
+   traceTab='batch';
    sync();
    traceMode=d.trace;traceBatch=d.batch;traceCode=d.code||'';
    const exact=traceCandidates(traceMode).filter(({mode,record})=>record.batch===d.batch&&
@@ -894,6 +940,7 @@ document.addEventListener('click',async event=>{
    go('trace');
   }
   if('traceSelect' in d) {
+   traceTab='batch';
    traceSelection={mode:d.traceSelect,id:d.traceId};
    go('trace');
    $('traceGraphTitle')?.focus();
@@ -1040,6 +1087,8 @@ document.addEventListener('submit',async event=>{
     const r=await commit(db=>ship(db,shipBatch,to,qty));
     shipOpen=true;render();message('出貨已儲存，出貨單號 '+r.id);break;
    }
+   case 'traceStoreForm':
+    storeQuery=val('keyword');traceStore='';sync();render();break;
    case 'traceForm':
     traceMode=val('mode');traceBatch=val('batch');traceCode=val('code');traceSelection=null;sync();render();break;
    case 'itemForm': {
