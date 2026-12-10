@@ -49,6 +49,17 @@ async function scenario() {
  nav('receive');
  check(!$('warehouseLookup')&&$('receiptsLookup')&&document.querySelector('#page [data-go="rawStock"]'),
   '收貨頁保留登錄與紀錄，並提供庫存捷徑');
+ set('receiveForm','code','PK-001');set('receiveForm','supplier','日和食品');
+ set('receiveForm','batch','UI-PK-001');set('receiveForm','expiry',taiDate());set('receiveForm','qty','25');
+ await submit('receiveForm');
+ check($('message').textContent.includes('RCV-')&&$('receiptsLookup').textContent.includes('UI-PK-001'),'同一收貨頁可登錄包材並顯示收貨單');
+ nav('quality');
+ const packageRow=[...$('qualityRows').querySelectorAll('tbody tr')].find(row=>row.cells[0].textContent.includes('UI-PK-001'));
+ check(packageRow?.cells[2].textContent==='包材庫'&&packageRow.cells[5].textContent==='25 組','包材庫顯示 25 組帳面量');
+ packageRow.querySelector('[data-trace]').click();
+ check($('page').textContent.includes('包材庫帳面量')&&$('page').textContent.includes('RCV-'),'包材批次可回查收貨單');
+ nav('rawStock');
+ check(!$('warehouseLookup').textContent.includes('UI-PK-001'),'原料庫存與包材庫各自列帳');
  nav('board');
  check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
  click('[data-warehouse-alerts]');

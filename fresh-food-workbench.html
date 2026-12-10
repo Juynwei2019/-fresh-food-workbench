@@ -81,7 +81,7 @@ function receipt(db, entry, time=Date.now()) {
  const date=taiDate(time).replaceAll('-','');
  const prefix='LOT-'+date;
  const batch=entry.batch||sequence(db.lots.filter(l=>l.batch.startsWith(prefix+'-')&&/^\d{3,12}$/.test(l.batch.slice(prefix.length+1))),'batch',prefix);
- assert(db.items.some(i=>i.code===code&&i.type==='原料'),'請選擇原料。');
+ assert(['原料','包材'].includes(item(db,code)?.type),'請選擇原料或包材。');
  assert(batch && vendor,'請填寫供應商批號與供應商名稱。');
  assert(validDate(expiry),'請填寫有效效期。');
  integer(qty,'收貨量');
@@ -97,7 +97,7 @@ function issue(db,key,line,qty,time=Date.now()) {
  const lot = db.lots.find(l=>l.key===key);
  assert(LINES.includes(line),'請選擇產線。');
  integer(qty,'領料量');
- assert(lot,'找不到選定的原料批次。');
+ assert(lot&&item(db,lot.code)?.type==='原料','找不到可領料的原料批次。');
  assert(usable(lot,taiDate(time)),'原料批次已過期，效期為 '+lot.expiry+'。');
  assert(lot.warehouse>=qty,'原料庫餘量不足，目前可領 '+amount(db,lot.code,lot.warehouse/SCALE)+'。');
  lot.lines[line]=add(lineQty(lot,line),qty);
@@ -122,6 +122,7 @@ function seed(now=Date.now()) {
  entries.forEach(([code,batch,vendor,qty])=>receipt(db,{code,batch,vendor,qty:qty*SCALE,expiry},start));
  receipt(db,{code:'RM-003',batch:'DEMO-RM-003',vendor:'安心肉品',qty:1000*SCALE,expiry},start+1000);
  receipt(db,{code:'RM-001',batch:'DEMO-RM-EXPIRED',vendor:'禾田米業',qty:200*SCALE,expiry:taiDate(start)},start+1500);
+ receipt(db,{code:'PK-001',batch:'DEMO-PK-001',vendor:'日和食品',qty:500*SCALE,expiry},start+1500);
  const prep = (index,line,qty)=>issue(db,db.lots[index].key,line,qty*SCALE,start+2000);
  prep(0,'A',28000); prep(0,'C',1000); prep(2,'A',14000); prep(3,'A',8000);
  prep(0,'B',5760); prep(2,'B',4200); prep(3,'B',2400);
@@ -313,8 +314,8 @@ function render() {
 function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
- '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄供應商批號與效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('rawStock','依品項、批號或供應商查原料庫餘量','查原料庫 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('quality','查詢原料、半成品與成品，各庫位的帳面量與可用量','查倉庫 →')+tile('stock','查詢 A、B、C 線庫存與異動','查線邊 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('rawStock','依品項、批號或供應商查原料庫餘量','查原料庫 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('quality','查詢原料、包材、半成品與成品的帳面量與可用量','查倉庫 →')+tile('stock','查詢 A、B、C 線庫存與異動','查線邊 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
 }
 function boardView() {
@@ -360,13 +361,13 @@ function boardResults() {
   esc(job.batch)+'<br><span class="muted">'+esc(label(data,job.code))+'</span>',esc(job.line+' 線'),qtyText(job.code,job.remaining),
   button('登錄出貨','data-ship="'+esc(job.batch)+'"')
  ])))+
- panel('<h2>庫存效期提醒 · '+num(alerts)+' 批</h2><p class="muted">含原料、半成品及成品的已過期、未設定效期與 7 天內到期批次。</p>'+
+ panel('<h2>庫存效期提醒 · '+num(alerts)+' 批</h2><p class="muted">含原料、包材、半成品及成品的已過期、未設定效期與 7 天內到期批次。</p>'+
  button('查看倉庫效期提醒','data-warehouse-alerts'));
 }
 function inventoryPositions(db) {
  const rows=[];
  for(const lot of db.lots) {
-  if(lot.warehouse>0) rows.push({...lot,location:'WH',balance:lot.warehouse,scale:SCALE});
+  if(lot.warehouse>0) rows.push({...lot,location:item(db,lot.code).type==='包材'?'PK':'WH',balance:lot.warehouse,scale:SCALE});
   for(const line of LINES) if(lineQty(lot,line)>0) rows.push({...lot,location:line,balance:lineQty(lot,line),scale:SCALE});
  }
  for(const job of db.jobs.filter(j=>item(db,j.code).type==='成品')) {
@@ -375,20 +376,20 @@ function inventoryPositions(db) {
  }
  return rows;
 }
-const stockLocation=location=>({WH:'原料庫',FG:'成品庫'}[location]||location+' 線');
+const stockLocation=location=>({WH:'原料庫',PK:'包材庫',FG:'成品庫'}[location]||location+' 線');
 const positionId=row=>JSON.stringify([row.location,row.key]);
 function dispose(db,target,entry,time=Date.now()) {
  const row=inventoryPositions(db).find(r=>positionId(r)===target);
  assert(row?.expiry&&row.expiry<taiDate(time),'只有已過期且有餘量的批次可處置。');
  const {qty,operator,reason,action}=entry;
  assert(operator&&reason,'請填寫處置人與原因。');
- assert(action==='報廢'||(action==='退貨'&&row.location==='WH'),'此庫位不支援此處置方式。');
+ assert(action==='報廢'||(action==='退貨'&&['WH','PK'].includes(row.location)),'此庫位不支援此處置方式。');
  const count=row.scale===1?integer(qty,'處置量'):units(qty);
  assert(count<=row.balance,'此庫位目前最多可處置 '+amount(db,row.code,row.balance/row.scale)+'。');
  const id=sequence(db.disposals,'id','DSP-'+taiDate(time).replaceAll('-',''));
  if(row.location!=='FG') {
   const lot=db.lots.find(l=>l.key===row.key);
-  if(row.location==='WH') lot.warehouse-=count;
+  if(['WH','PK'].includes(row.location)) lot.warehouse-=count;
   else lot.lines[row.location]-=count;
  }
  db.disposals.push({id,key:row.key,location:row.location,batch:row.batch,code:row.code,qty:count,scale:row.scale,time,action,operator,reason});
@@ -422,13 +423,13 @@ function qualityRows() {
 function qualityView() {
  const row=inventoryPositions(data).find(r=>positionId(r)===qualityTarget);
  const editor=row?(row.expiry?
-  form('disposalForm',field('處置方式',select('action',options((row.location==='WH'?['報廢','退貨']:['報廢']).map(v=>[v,v]),'報廢')))+
+  form('disposalForm',field('處置方式',select('action',options((['WH','PK'].includes(row.location)?['報廢','退貨']:['報廢']).map(v=>[v,v]),'報廢')))+
    field('處置量（'+esc(item(data,row.code).unit)+'）',input('qty','','inputmode="decimal"'))+
    field('處置人',input('operator'))+field('原因',input('reason')),'儲存處置'):
   form('legacyExpiryForm',field('效期',input('expiry','','type="date"')),'儲存效期')):'';
  return (row?panel('<h2>'+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+editor):'')+
- panel('<div class="fields">'+field('品項類別',select('type',options([['','全部類別'],...['原料','半成品','成品'].map(v=>[v,v])],warehouseFilters.type),'data-warehouse-filter'))+
- field('庫位',select('location',options([['','全部庫位'],...['WH',...LINES,'FG'].map(v=>[v,stockLocation(v)])],warehouseFilters.location),'data-warehouse-filter'))+
+ panel('<div class="fields">'+field('品項類別',select('type',options([['','全部類別'],...TYPES.map(v=>[v,v])],warehouseFilters.type),'data-warehouse-filter'))+
+ field('庫位',select('location',options([['','全部庫位'],...['WH','PK',...LINES,'FG'].map(v=>[v,stockLocation(v)])],warehouseFilters.location),'data-warehouse-filter'))+
  field('效期狀態',select('status',options([['','全部狀態'],['alerts','所有效期提醒'],...['待補登效期','已過期未處置','即將到期','有效'].map(v=>[v,v])],warehouseFilters.status),'data-warehouse-filter'))+
  field('搜尋品項、批號、供應商或庫位',input('query',qualityQuery,'type="search" id="qualityQuery"'))+'</div>'+
  '<div id="qualityRows">'+qualityRows()+'</div>')+
@@ -436,14 +437,15 @@ function qualityView() {
   [esc(r.id),esc(stamp(r.time)),esc(r.batch),stockLocation(r.location),esc(r.action),qtyText(r.code,r.qty/r.scale),esc(r.operator),esc(r.reason)])),true);
 }
 function receiptRows(records,includeLot=false) {
- return table(['收貨單號',...(includeLot?['原料批次']:[]),'收貨時間','數量'],records.map(r=>{
+ return table(['收貨單號',...(includeLot?['收貨批次']:[]),'收貨時間','數量'],records.map(r=>{
   const l=data.lots.find(l=>l.key===r.key);
   return [esc(r.id),...(includeLot?[esc(label(data,l.code))+'<br>'+esc(lotName(l))]:[]),esc(stamp(r.time)),qtyText(l.code,r.qty/SCALE)];
  }));
 }
 function receiveView() {
  return panel(form('receiveForm',
-  field('原料',select('code',choices('原料',''),'required'))+
+  field('收貨品項',select('code',options([['','請選擇原料或包材']],'')+
+   ['原料','包材'].map(type=>'<optgroup label="'+type+'">'+choices(type,'',false)+'</optgroup>').join(''),'required'))+
   field('供應商批號',input('batch','','placeholder="留空時自動產生" aria-describedby="receiptBatchHint"')+
    '<small id="receiptBatchHint" class="muted">有送貨單批號時，可直接輸入原批號。</small>')+
   field('供應商名稱',select('supplier',options([['','請選擇'],...SUPPLIERS.map(name=>[name,name]),['other','其他供應商']],''),'required'))+
@@ -471,7 +473,7 @@ function lotLookupRows(kind,query) {
   .some(value=>fold(value||'').includes(search));
  if(kind==='warehouse'||kind==='issuable') {
   const warehouse=kind==='warehouse', today=taiDate();
-  const lots=(warehouse?data.lots.filter(l=>!l.source).sort(ordered):eligible()).filter(lot=>matches(lot));
+  const lots=(warehouse?data.lots.filter(l=>item(data,l.code)?.type==='原料').sort(ordered):eligible()).filter(lot=>matches(lot));
   if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料庫存。</p>';
   const headers=['原料','供應商批號','供應商','效期',warehouse?'帳面量':'可領量'];
   if(warehouse) headers.push('可領量','作業');
@@ -497,7 +499,7 @@ function lotLookupRows(kind,query) {
  return receiptRows(records,true);
 }
 function eligible(code) {
- return data.lots.filter(l=>!l.source&&(code===undefined||l.code===code)&&l.warehouse>0&&usable(l)).sort(ordered);
+ return data.lots.filter(l=>item(data,l.code)?.type==='原料'&&(code===undefined||l.code===code)&&l.warehouse>0&&usable(l)).sort(ordered);
 }
 function issueSupplierOptions(lots,selected='') {
  const names=[...new Set(lots.map(l=>l.vendor))].sort(byText);
@@ -636,8 +638,8 @@ function jobsView() {
  return data.jobs.length?[...data.jobs].reverse().map(j=>details(j.batch+' · '+j.line+' 線 · '+amount(data,j.code,j.qty),jobDetail(j),j.batch===jobBatch)).join(''):panel('<p class="muted">目前沒有完工紀錄。</p>');
 }
 function traceView() {
- const view=traceMode==='fg'?'完工':'原料或半成品';
- return panel(form('traceForm',field('查詢方向',select('mode',options([['fg','查成品／半成品來源'],['rm','查原料／半成品流向']],traceMode)))+
+ const view=traceMode==='fg'?'完工':'原料、包材或半成品';
+ return panel(form('traceForm',field('查詢方向',select('mode',options([['fg','查成品／半成品來源'],['rm','查原料／半成品流向或包材收貨']],traceMode)))+
  field('完整批號',input('batch',traceBatch,'required'))+field('品號（選填）',input('code',traceCode)),'查詢批號'))+
  (traceRun?traceResults(view):'');
 }
@@ -657,6 +659,11 @@ function sumUnits(rows,getCode,getQty) {
  return [...units].map(([u,n])=>num(n)+' '+u).join('、')||'0';
 }
 function rawTrace(lot) {
+ if(item(data,lot.code).type==='包材') {
+  return details(label(data,lot.code)+' · '+lotName(lot),'<p>效期 '+esc(lot.expiry)+' · 包材庫帳面量 '+
+   qtyText(lot.code,lot.warehouse/SCALE)+'</p>'+
+   receiptRows(data.receipts.filter(r=>r.key===lot.key)),true);
+ }
  const jobs=data.jobs.filter(j=>item(data,j.code).type==='成品'&&
   jobAncestors(data,j).some(a=>a.picks.some(p=>p.key===lot.key)));
  const lookup=new Map(jobs.map(j=>[j.batch,j]));
