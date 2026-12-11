@@ -655,26 +655,29 @@ function storeTraceView() {
   if(!byStore.has(record.to)) byStore.set(record.to,[]);
   byStore.get(record.to).push(record);
  }
+ const destinations=[...new Set([...STORES,...byStore.keys()])].sort(byText);
  const keyword=fold(storeQuery);
  const stores=[...byStore].filter(([name])=>fold(name).includes(keyword)).sort(([a],[b])=>byText(a,b));
  const rows=(byStore.get(traceStore)||[]).slice().sort((a,b)=>b.time-a.time||byText(b.id,a.id));
  const batches=records=>new Set(records.map(r=>r.batch)).size;
  const quantity=records=>sumUnits(records,r=>jobs.get(r.batch)?.code,r=>r.qty);
- return panel(form('traceStoreForm',field('門市或收貨對象',input('keyword',storeQuery,'type="search" placeholder="例如 中山"')),'搜尋門市'))+
- panel('<h2>門市與收貨對象 · '+num(stores.length)+' 筆</h2>'+
-  (stores.length?table(['收貨對象','成品批次','出貨筆數','已出貨量','作業'],stores.map(([name,records])=>[
-   esc(name),num(batches(records))+' 批',num(records.length)+' 筆',esc(quantity(records)),
-   button('查看門市',traceStoreAction(name)+(name===traceStore?' aria-current="true"':''))
-  ])):'<p class="muted">找不到符合條件且有出貨紀錄的收貨對象。</p>'))+
- (rows.length?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
+ const picker=field('選擇門市或收貨對象',select('destination',options(
+  [['','請選擇門市'],...destinations.map(name=>[name,name])],traceStore),'id="traceStorePicker"'));
+ const detail=(traceStore?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
   metrics([['出貨批次',num(batches(rows))+' 批'],['出貨紀錄',num(rows.length)+' 筆'],['已出貨量',quantity(rows)]])+
-  table(['出貨單號','出貨時間','成品批號','品項','出貨量','作業'],rows.map(r=>{
+  (rows.length?table(['出貨單號','出貨時間','成品批號','品項','出貨量','作業'],rows.map(r=>{
    const job=jobs.get(r.batch);
    return [esc(r.id),esc(stamp(r.time)),esc(r.batch),job?esc(label(data,job.code)):dash,
     job?qtyText(job.code,r.qty):num(r.qty),
     job?button('追溯此批','data-trace-select="fg" data-trace-id="'+esc(job.batch)+'"'):dash];
-  })))
- :'');
+  })):'<p class="muted">這個收貨對象目前沒有出貨紀錄。</p>'))
+ :'');;
+ return panel('<div class="fields">'+picker+'</div>'+form('traceStoreForm',field('門市或收貨對象',input('keyword',storeQuery,'type="search" placeholder="例如 中山"')),'搜尋門市'))+detail+
+ panel('<h2>門市與收貨對象 · '+num(stores.length)+' 筆</h2>'+
+  (stores.length?table(['收貨對象','成品批次','出貨筆數','已出貨量','作業'],stores.map(([name,records])=>[
+   esc(name),num(batches(records))+' 批',num(records.length)+' 筆',esc(quantity(records)),
+   button('查看門市',traceStoreAction(name)+(name===traceStore?' aria-current="true"':''))
+  ])):'<p class="muted">找不到符合條件且有出貨紀錄的收貨對象。</p>'));
 }
 function traceView() {
  const tabs='<div class="row" style="margin-bottom:12px" aria-label="追溯方式">'+
@@ -999,6 +1002,10 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(el.id==='traceStorePicker') {
+  traceStore=el.value;sync();render();
+  $('traceStorePicker').focus({preventScroll:true});
+ }
  if('warehouseFilter' in el.dataset) {
   warehouseFilters[el.name]=el.value;
   $('qualityRows').innerHTML=qualityRows();

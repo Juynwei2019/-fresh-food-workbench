@@ -133,6 +133,13 @@ async function scenario() {
  click('[data-trace-tab="store"]');
  const searchStores=async keyword=>{set('traceStoreForm','keyword',keyword);await submit('traceStoreForm');};
  check(document.querySelectorAll('[data-trace-store]').length===3,'門市追蹤列出有出貨的三家門市');
+ const pickStore=name=>{const picker=$('traceStorePicker');picker.value=name;picker.dispatchEvent(new Event('change',{bubbles:true}));};
+ check([...$('traceStorePicker').options].slice(1).map(option=>option.value).sort().join()===STORES.slice().sort().join(),'下拉選單列出三家預設門市');
+ pickStore('中山門市');
+ check($('traceStoreTitle').textContent.includes('中山門市')&&$('traceStoreTitle').closest('section').textContent.includes('60 盒'),
+  '下拉選取後立即顯示該門市出貨紀錄');
+ pickStore('');
+ check(!$('traceStoreTitle'),'下拉清空後移除門市出貨明細');
  await searchStores('中山');
  check(document.querySelectorAll('[data-trace-store]').length===1,'可按門市名稱片段搜尋');
  click('[data-trace-store="中山門市"]');
@@ -145,7 +152,8 @@ async function scenario() {
  check($('traceStoreTitle').textContent.includes('松江門市')&&storeDetails().textContent.includes('40 盒'),'從圖中的出貨節點可切到另一家門市');
  ship(data,'DEMO-FG-002','臺北測試取貨點',1);
  await searchStores('臺北測試');
- click('[data-trace-store="臺北測試取貨點"]');
+ check([...$('traceStorePicker').options].some(option=>option.value==='臺北測試取貨點'),'自訂出貨對象納入下拉選單');
+ pickStore('臺北測試取貨點');
  check(storeDetails().textContent.includes('1 盒')&&storeDetails().textContent.includes('DEMO-FG-002'),'自訂收貨對象可追蹤實際出貨');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'門市出貨明細無水平溢出');
  await searchStores('不存在的門市');
