@@ -33,22 +33,30 @@ async function scenario() {
  const submit=async form=>{$(form).requestSubmit();await wait();};
  const before=localStorage.getItem(KEY);
  click('[data-mode]');
- click('#page [data-go="rawStock"]');
- check($('warehouseLookup')&&document.querySelector('nav [data-go="rawStock"]').hasAttribute('aria-current'),
-  '首頁與導覽皆提供獨立原料庫存');
+ click('#page [data-go="quality"]');
+ check($('qualityRows')&&document.querySelector('nav [data-go="quality"]').hasAttribute('aria-current')&&
+  !document.querySelector('nav [data-go="stock"],nav [data-go="rawStock"]'),'首頁及導覽共用單一庫存管理入口');
+ const warehouseRows=() => [...$('qualityRows').querySelectorAll('tbody tr')];
+ const filters=name=>document.querySelector('[data-warehouse-filter][name="'+name+'"]');
+ const filter=(name,value)=>{
+  const control=filters(name);control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));
+ };
  const rawLookup=batch=>{
-  const query=document.querySelector('[data-lot-filter="warehouse"]');
+  const query=$('qualityQuery');
   query.value=batch;query.dispatchEvent(new Event('input',{bubbles:true}));
-  return [...$('warehouseLookup').querySelectorAll('tbody tr')];
+  return warehouseRows();
  };
  const expiredRaw=rawLookup('demo-rm-expired');
- check(expiredRaw.length===1&&expiredRaw[0].cells[4].textContent==='200 g'&&expiredRaw[0].cells[5].textContent==='0 g',
-  '原料庫存可按批號搜尋，過期原料帳面 200 g、可領 0 g');
- click('#warehouseLookup [data-trace]');
- check($('traceForm').elements.batch.value==='DEMO-RM-EXPIRED','原料庫存可直接查批號');
+ check(expiredRaw.length===1&&expiredRaw[0].cells[5].textContent==='200 g'&&expiredRaw[0].cells[6].textContent==='0 g',
+  '庫存管理可按批號搜尋，過期原料帳面 200 g、可用 0 g');
+ click('#qualityRows [data-trace]');
+ check($('traceForm').elements.batch.value==='DEMO-RM-EXPIRED','庫存管理可直接查批號');
  nav('receive');
- check(!$('warehouseLookup')&&$('receiptsLookup')&&document.querySelector('#page [data-go="rawStock"]'),
-  '收貨頁保留登錄與紀錄，並提供庫存捷徑');
+ check(!$('qualityRows')&&$('receiptsLookup'),'收貨頁保留登錄與收貨紀錄');
+ click('#page [data-inventory-preset="materials"]');
+ check(filters('location').value==='materials'&&warehouseRows().every(row=>['原料庫','包材庫'].includes(row.cells[2].textContent)),
+  '收貨捷徑預選原料庫與包材庫');
+ nav('receive');
  set('receiveForm','code','PK-001');set('receiveForm','supplier','日和食品');
  set('receiveForm','batch','UI-PK-001');set('receiveForm','expiry',taiDate());set('receiveForm','qty','25');
  await submit('receiveForm');
@@ -58,9 +66,9 @@ async function scenario() {
  check(packageRow?.cells[2].textContent==='包材庫'&&packageRow.cells[5].textContent==='25 組','包材庫顯示 25 組帳面量');
  packageRow.querySelector('[data-trace]').click();
  check($('page').textContent.includes('包材庫帳面量')&&$('page').textContent.includes('RCV-'),'包材批次可回查收貨單');
- nav('rawStock');
+ nav('quality');
  const stockedPackage=rawLookup('ui-pk-001');
- check(stockedPackage.length===1&&stockedPackage[0].textContent.includes('包材庫')&&stockedPackage[0].cells[5].textContent==='25 組','原料庫存可查包材及可領量');
+ check(stockedPackage.length===1&&stockedPackage[0].textContent.includes('包材庫')&&stockedPackage[0].cells[6].textContent==='25 組','庫存管理可查包材及可用量');
  nav('issue');
  set('issueForm','code','PK-001');set('issueForm','line','B');
  const packagingBatch=[...$('issueForm').elements.key.options].find(option=>option.textContent.includes('UI-PK-001'));
@@ -69,20 +77,22 @@ async function scenario() {
  check($('message').textContent.includes('包材庫餘量不足')&&$('issueForm').elements.qty.value==='26','包材超領被擋下，保留數量');
  set('issueForm','qty','7');await submit('issueForm');
  check($('message').textContent.includes('ISS-')&&$('issuesLookup').textContent.includes('UI-PK-001'),'包材領入 B 線並產生領料紀錄');
- nav('rawStock');
- check(rawLookup('ui-pk-001')[0].cells[4].textContent==='18 組','包材庫從 25 組正確扣至 18 組');
- nav('stock');
- const stockLineControl=$('stockLine');
- stockLineControl.value='B';stockLineControl.dispatchEvent(new Event('change',{bubbles:true}));
- check([...$('stockResults').querySelectorAll('tbody tr')].some(row=>row.textContent.includes('UI-PK-001')&&row.textContent.includes('7 組')),'B 線可查已領包材 7 組');
+ nav('quality');
+ const splitPackage=rawLookup('ui-pk-001');
+ const balanceAt=location=>splitPackage.find(row=>row.cells[2].textContent===location)?.cells[5].textContent;
+ check(balanceAt('包材庫')==='18 組','包材庫從 25 組正確扣至 18 組');
+ check(balanceAt('B 線')==='7 組'&&splitPackage.length===2,'同一包材批次分列包材庫與 B 線餘量');
+ splitPackage.find(row=>row.cells[2].textContent==='B 線').querySelector('[data-inventory-history]').click();
+ check($('inventoryHistoryTitle').textContent.includes('B 線')&&$('inventoryHistoryTitle').closest('section').textContent.includes('+7 組'),
+  '指定庫位可查看領料入線異動');
+ click('[data-inventory-history=""]');
+ check(!$('inventoryHistoryTitle'),'庫位異動可收合');
+ nav('board');
+ click('[data-board-line="B"]');
+ check(filters('location').value==='B'&&warehouseRows().every(row=>row.cells[2].textContent==='B 線'),'看板的線邊庫存捷徑預選 B 線');
  nav('board');
  check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
  click('[data-warehouse-alerts]');
- const filters=name=>document.querySelector('[data-warehouse-filter][name="'+name+'"]');
- const filter=(name,value)=>{
-  const control=filters(name);control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));
- };
- const warehouseRows=() => [...$('qualityRows').querySelectorAll('tbody tr')];
  check(filters('status').value==='alerts'&&warehouseRows().every(row=>row.cells[4].textContent!=='有效'),'看板直達倉庫效期提醒');
  filter('type','半成品');filter('location','A');filter('status','已過期未處置');
  const expired=warehouseRows();
@@ -176,10 +186,16 @@ async function scenario() {
  check($('shipMetrics').textContent.includes('80 盒'),'出貨 20 盒後剩 80 盒');
  set('shipForm','store','站前門市');set('shipForm','qty','81');await submit('shipForm');
  check($('message').textContent.includes('最多可出貨 80 盒')&&$('shipForm').elements.qty.value==='81','超量不出貨且保留欄位');
- nav('rawStock');
+ nav('quality');
+ filter('location','WH');
+ check(rawLookup('demo-rm-001').length===0,'預設排除領完而無餘量的原料庫批次');
+ filter('balance','all');
  const issuedRaw=rawLookup('demo-rm-001');
- check(issuedRaw.length===1&&issuedRaw[0].cells[4].textContent==='0 g','領料後原料庫存反映最新餘量');
- check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'原料庫存無水平溢出');
+ check(issuedRaw.length===1&&issuedRaw[0].cells[5].textContent==='0 g','可查到已領完批次的零餘量');
+ issuedRaw[0].querySelector('[data-inventory-history]').click();
+ const emptiedHistory=$('inventoryHistoryTitle').closest('section').textContent;
+ check(emptiedHistory.includes('收貨')&&emptiedHistory.includes('領出至 A 線'),'零餘量批次仍可查收貨與領料異動');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'庫存管理無水平溢出');
  nav('quality');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'視窗無水平溢出');
  click('[data-mode]');

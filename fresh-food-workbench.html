@@ -32,7 +32,7 @@ const TYPES = ['成品','半成品','原料','包材'];
 const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
  home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
- ship:['成品出貨','↗'], trace:['批號追溯','⌕'], rawStock:['原料庫存','▥'], stock:['線邊庫存','▥'], quality:['倉庫庫存與效期','◷'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
+ ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byText = (a,b) => String(a).localeCompare(String(b), 'en', {sensitivity:'variant'});
@@ -249,8 +249,9 @@ let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', traceCode='', traceSelection=null;
 let traceTab='batch', storeQuery='', traceStore='';
 let boardPeriod='today', qualityQuery='', qualityTarget='';
-let warehouseFilters={type:'',location:'',status:''};
-let stockLine='A', stockQuery='', stockFilter='all', editing='', bomEditing='';
+const inventoryFilters=(location='',status='')=>({type:'',location,status,balance:''});
+let warehouseFilters=inventoryFilters(), stockHistoryTarget='';
+let editing='', bomEditing='';
 async function commit(change) {
  assert(!busy,'已有作業正在儲存，請稍候。');
  busy=true;
@@ -309,11 +310,11 @@ const qtyText=(code,qty)=>esc(amount(data,code,qty));
 function render() {
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
  $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
- $('supportNav').innerHTML=nav(['rawStock','stock','quality','trace','items','jobs']);
+ $('supportNav').innerHTML=nav(['quality','trace','items','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,rawStock:rawStockView,stock:stockView,quality:qualityView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
@@ -321,7 +322,7 @@ function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
  '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('rawStock','依品項、批號或供應商查原料及包材庫餘量','查原料庫 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('quality','查詢原料、包材、半成品與成品的帳面量與可用量','查倉庫 →')+tile('stock','查詢 A、B、C 線庫存與異動','查線邊 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
 }
 function boardView() {
@@ -370,15 +371,15 @@ function boardResults() {
  panel('<h2>庫存效期提醒 · '+num(alerts)+' 批</h2><p class="muted">含原料、包材、半成品及成品的已過期、未設定效期與 7 天內到期批次。</p>'+
  button('查看倉庫效期提醒','data-warehouse-alerts'));
 }
-function inventoryPositions(db) {
+function inventoryPositions(db,includeZero=false) {
  const rows=[];
  for(const lot of db.lots) {
-  if(lot.warehouse>0) rows.push({...lot,location:materialLocation(db,lot.code),balance:lot.warehouse,scale:SCALE});
-  for(const line of LINES) if(lineQty(lot,line)>0) rows.push({...lot,location:line,balance:lineQty(lot,line),scale:SCALE});
+  if(lot.warehouse>0||(includeZero&&MATERIAL_TYPES.includes(item(db,lot.code)?.type))) rows.push({...lot,location:materialLocation(db,lot.code),balance:lot.warehouse,scale:SCALE});
+  for(const line of LINES) if(lineQty(lot,line)>0||(includeZero&&Object.hasOwn(lot.lines,line))) rows.push({...lot,location:line,balance:lineQty(lot,line),scale:SCALE});
  }
  for(const job of db.jobs.filter(j=>item(db,j.code).type==='成品')) {
   const balance=finishedBalance(db,job);
-  if(balance>0) rows.push({...job,key:job.batch,location:'FG',balance,scale:1});
+  if(balance>0||includeZero) rows.push({...job,key:job.batch,location:'FG',balance,scale:1});
  }
  return rows;
 }
@@ -409,35 +410,78 @@ function registerLegacyExpiry(db,batch,expiry) {
  job.expiry=expiry;
 }
 function warehouseStatus(row,today,limit) {
- return !row.expiry?'待補登效期':row.expiry<today?'已過期未處置':row.expiry<=limit?'即將到期':'有效';
+ return !row.expiry?'待補登效期':row.expiry<today?(row.balance>0?'已過期未處置':'已過期（無餘量）'):row.expiry<=limit?'即將到期':'有效';
+}
+function inventoryLocationMatches(location,filter) {
+ if(filter==='materials') return location==='WH'||location==='PK';
+ if(filter==='lines') return LINES.includes(location);
+ return !filter||location===filter;
+}
+function inventoryHistory(row) {
+ const movements=[];
+ const addMove=(time,kind,qty,ref)=>movements.push({time,kind,qty,ref});
+ const isWarehouse=['WH','PK'].includes(row.location);
+ if(isWarehouse) {
+  for(const r of data.receipts.filter(r=>r.key===row.key)) addMove(r.time,'收貨',r.qty,r.id);
+  for(const r of data.issues.filter(r=>r.key===row.key)) addMove(r.time,'領出至 '+r.line+' 線',-r.qty,r.id);
+ } else if(row.location==='FG') {
+  addMove(row.time,'成品完工入庫',row.qty,row.order);
+  for(const r of data.shipments.filter(r=>r.batch===row.batch)) addMove(r.time,'出貨至 '+r.to,-r.qty,r.id);
+ } else {
+  for(const r of data.issues.filter(r=>r.key===row.key&&r.line===row.location)) addMove(r.time,'領料入線',r.qty,r.id);
+  if(row.source) {
+   const job=data.jobs.find(j=>j.batch===row.source&&j.line===row.location);
+   if(job) addMove(job.time,'半成品完工入庫',units(job.qty),job.order);
+  }
+  for(const job of data.jobs.filter(j=>j.line===row.location)) {
+   for(const pick of job.picks.filter(p=>p.key===row.key)) addMove(job.time,'完工扣料',-pick.qty,job.batch);
+  }
+ }
+ for(const r of data.disposals.filter(r=>r.key===row.key&&r.location===row.location)) addMove(r.time,r.action,-r.qty,r.id);
+ return panel('<div class="row spread"><h2 id="inventoryHistoryTitle" tabindex="-1">庫存異動 · '+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+
+  button('收合異動','data-inventory-history=""')+'</div>'+
+  table(['時間','作業','單號或批號','異動量'],movements.sort((a,b)=>b.time-a.time).map(r=>
+   [esc(stamp(r.time)),esc(r.kind),esc(r.ref||dash),(r.qty>0?'+':'')+qtyText(row.code,r.qty/row.scale)])));
 }
 function qualityRows() {
  const today=taiDate(), limit=shiftDate(today,7), query=fold(qualityQuery);
- const rows=inventoryPositions(data).map(row=>({...row,type:item(data,row.code).type,status:warehouseStatus(row,today,limit)}))
+ const rows=inventoryPositions(data,warehouseFilters.balance==='all').map(row=>({...row,type:item(data,row.code).type,status:warehouseStatus(row,today,limit)}))
   .filter(row=>(!warehouseFilters.type||row.type===warehouseFilters.type)&&
-   (!warehouseFilters.location||row.location===warehouseFilters.location)&&
-   (!warehouseFilters.status||(warehouseFilters.status==='alerts'?row.status!=='有效':row.status===warehouseFilters.status))&&
-   fold([label(data,row.code),row.batch,row.vendor,stockLocation(row.location)].join(' ')).includes(query))
+   inventoryLocationMatches(row.location,warehouseFilters.location)&&
+   (!warehouseFilters.status||(warehouseFilters.status==='alerts'?row.balance>0&&row.status!=='有效':row.status===warehouseFilters.status))&&
+   fold([label(data,row.code),row.type,row.batch,row.vendor,stockLocation(row.location)].join(' ')).includes(query))
   .sort((a,b)=>(a.expiry||'').localeCompare(b.expiry||'')||byText(a.batch,b.batch));
  return '<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
  table(['品項與批號','品項類別','庫位','效期','狀態','帳面量','可用量','作業'],rows.map(r=>{
   const trace=openTrace(r.location==='FG'||r.source?'fg':'rm',r.batch,r.code,r.key);
-  const action=!r.expiry||r.expiry<today?button(!r.expiry?'補登效期':'登錄處置','data-quality-target="'+esc(positionId(r))+'"'):'';
-  return [esc(label(data,r.code))+'<br>'+esc(r.batch),esc(r.type),stockLocation(r.location),esc(r.expiry||dash),
-   esc(r.status),qtyText(r.code,r.balance/r.scale),qtyText(r.code,usable(r,today)?r.balance/r.scale:0),'<div class="row">'+trace+action+'</div>'];
+  const action=r.balance>0&&(!r.expiry||r.expiry<today)?button(!r.expiry?'補登效期':'登錄處置','data-quality-target="'+esc(positionId(r))+'"'):'';
+  return [esc(label(data,r.code))+'<br>'+esc(r.batch)+(r.vendor?'<br><span class="muted">'+esc(r.vendor)+'</span>':''),esc(r.type),stockLocation(r.location),esc(r.expiry||dash),
+   esc(r.status),qtyText(r.code,r.balance/r.scale),qtyText(r.code,usable(r,today)?r.balance/r.scale:0),'<div class="row">'+trace+button('查看異動','data-inventory-history="'+esc(positionId(r))+'"')+action+'</div>'];
  }));
 }
+const INVENTORY_PRESETS=[['all','全部庫位','',''],['materials','原料庫／包材庫','materials',''],
+ ['lines','線邊庫存','lines',''],['FG','成品庫','FG',''],['alerts','效期提醒','','alerts']];
+function inventoryPresetSelected(location,status) {
+ return warehouseFilters.status===status&&(warehouseFilters.location===location||
+  (location==='lines'&&LINES.includes(warehouseFilters.location)));
+}
 function qualityView() {
+ const history=stockHistoryTarget&&inventoryPositions(data,true).find(r=>positionId(r)===stockHistoryTarget);
+ const quick='<div class="row" aria-label="快速切換庫存範圍">'+INVENTORY_PRESETS.map(([id,title,location,status])=>{
+  const selected=inventoryPresetSelected(location,status);
+  return button(title,'data-inventory-preset="'+id+'" aria-pressed="'+selected+'"',selected?'primary':'');
+ }).join('')+'</div>';
  const row=inventoryPositions(data).find(r=>positionId(r)===qualityTarget);
  const editor=row?(row.expiry?
   form('disposalForm',field('處置方式',select('action',options((['WH','PK'].includes(row.location)?['報廢','退貨']:['報廢']).map(v=>[v,v]),'報廢')))+
    field('處置量（'+esc(item(data,row.code).unit)+'）',input('qty','','inputmode="decimal"'))+
    field('處置人',input('operator'))+field('原因',input('reason')),'儲存處置'):
   form('legacyExpiryForm',field('效期',input('expiry','','type="date"')),'儲存效期')):'';
- return (row?panel('<h2>'+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+editor):'')+
+ return panel(quick)+(history?inventoryHistory(history):'')+(row?panel('<h2>'+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+editor):'')+
  panel('<div class="fields">'+field('品項類別',select('type',options([['','全部類別'],...TYPES.map(v=>[v,v])],warehouseFilters.type),'data-warehouse-filter'))+
- field('庫位',select('location',options([['','全部庫位'],...['WH','PK',...LINES,'FG'].map(v=>[v,stockLocation(v)])],warehouseFilters.location),'data-warehouse-filter'))+
- field('效期狀態',select('status',options([['','全部狀態'],['alerts','所有效期提醒'],...['待補登效期','已過期未處置','即將到期','有效'].map(v=>[v,v])],warehouseFilters.status),'data-warehouse-filter'))+
+ field('庫位',select('location',options([['','全部庫位'],['materials','原料庫／包材庫'],['lines','全部產線'],...['WH','PK',...LINES,'FG'].map(v=>[v,stockLocation(v)])],warehouseFilters.location),'data-warehouse-filter'))+
+ field('效期狀態',select('status',options([['','全部狀態'],['alerts','所有效期提醒'],...['待補登效期','已過期未處置','已過期（無餘量）','即將到期','有效'].map(v=>[v,v])],warehouseFilters.status),'data-warehouse-filter'))+
+ field('庫存餘量',select('balance',options([['','有餘量'],['all','包含零餘量']],warehouseFilters.balance),'data-warehouse-filter'))+
  field('搜尋品項、批號、供應商或庫位',input('query',qualityQuery,'type="search" id="qualityQuery"'))+'</div>'+
  '<div id="qualityRows">'+qualityRows()+'</div>')+
  details('處置紀錄',table(['處置單號','時間','批號','庫位','方式','數量','處置人','原因'],[...data.disposals].reverse().map(r=>
@@ -458,13 +502,8 @@ function receiveView() {
   '<div id="otherSupplier" hidden>'+field('其他供應商名稱',input('vendor'))+'</div>'+
   field('效期',input('expiry','','type="date" required'))+
   field('收貨數量',input('qty','','inputmode="decimal" required')),'儲存收貨'))+
-  '<p>'+button('查看原料庫存','data-go="rawStock"')+'</p>'+
+  '<p>'+button('查看原料庫存','data-inventory-preset="materials"')+'</p>'+
   lotLookup('receipts','收貨紀錄','搜尋收貨單號、品名、品號、批號或供應商');
-}
-function rawStockView() {
- return panel('<div class="row spread"><p class="muted">查看原料庫與包材庫各批次的帳面量與可領量。</p>'+
-  '<div class="row">'+button('原料收貨','data-go="receive"')+button('領料入線','data-go="issue"')+'</div></div>'+
-  lotSearch('warehouse','搜尋品名、品號、批號或供應商'));
 }
 function lotSearch(kind,hint) {
  return '<div class="fields">'+field(hint,input('q','','type="search" data-lot-filter="'+kind+'"'))+
@@ -477,23 +516,12 @@ function lotLookupRows(kind,query) {
  const search=fold(query.trim());
  const matches=(lot,extra='')=>[lot.code,item(data,lot.code)?.name,lot.batch,lot.vendor,extra]
   .some(value=>fold(value||'').includes(search));
- if(kind==='warehouse'||kind==='issuable') {
-  const warehouse=kind==='warehouse', today=taiDate();
-  const lots=(warehouse?data.lots.filter(l=>MATERIAL_TYPES.includes(item(data,l.code)?.type)).sort(ordered):eligible()).filter(lot=>matches(lot,item(data,lot.code).type+' '+stockLocation(materialLocation(data,lot.code))));
+ if(kind==='issuable') {
+  const lots=eligible().filter(lot=>matches(lot,item(data,lot.code).type+' '+stockLocation(materialLocation(data,lot.code))));
   if(search&&!lots.length) return '<p class="muted">找不到符合條件的原料或包材批次。</p>';
-  const headers=['品項','供應商批號','供應商','效期',warehouse?'帳面量':'可領量'];
-  if(warehouse) headers.push('可領量');
-  headers.push('類別','庫位');
-  if(warehouse) headers.push('作業');
-  return table(headers,lots.map(lot=>{
-   const valid=usable(lot,today);
-   const row=[esc(label(data,lot.code)),esc(lot.batch),esc(lot.vendor),
-    esc(lot.expiry)+(valid?'':' <span class="board-expired">已過期</span>'),qtyText(lot.code,lot.warehouse/SCALE)];
-   if(warehouse) row.push(qtyText(lot.code,valid?lot.warehouse/SCALE:0));
-   row.push(esc(item(data,lot.code).type),stockLocation(materialLocation(data,lot.code)));
-   if(warehouse) row.push(openTrace('rm',lot.batch,lot.code,lot.key));
-   return row;
-  }));
+  return table(['品項','供應商批號','供應商','效期','可領量','類別','庫位'],lots.map(lot=>
+   [esc(label(data,lot.code)),esc(lot.batch),esc(lot.vendor),esc(lot.expiry),qtyText(lot.code,lot.warehouse/SCALE),
+    esc(item(data,lot.code).type),stockLocation(materialLocation(data,lot.code))]));
  }
  const lots=new Map(data.lots.map(lot=>[lot.key,lot]));
  if(kind==='issues') {
@@ -817,28 +845,6 @@ function rawTrace(lot) {
   '<p>透過半成品批次投料。</p>'+jobAncestors(data,j).filter(a=>a!==j&&a.picks.some(p=>p.key===lot.key)).map(a=>openTrace('fg',a.batch,a.code)).join(''))+shipmentRows(j.batch)+openTrace('fg',j.batch,j.code))).join('')||'<p class="muted">目前沒有耗用紀錄。</p>')+
  (lot.source?openTrace('fg',lot.batch,lot.code):details('同批次收貨紀錄',receiptRows(data.receipts.filter(r=>r.key===lot.key)))),true);
 }
-function stockView() {
- return panel('<div class="fields">'+field('產線',select('line',lines(stockLine),'id="stockLine"'))+
- field('搜尋品名或批號',input('q',stockQuery,'id="stockQuery"'))+
- field('效期篩選',select('filter',options([['all','全部'],['valid','有效'],['expired','已過期']],stockFilter),'id="stockFilter"'))+
- '</div><div id="stockResults">'+stockResults()+'</div>');
-}
-function stockResults() {
- const matches=l=>!stockQuery||fold(label(data,l.code)+' '+l.batch).includes(fold(stockQuery));
- const status=l=>stockFilter==='all'||usable(l)===(stockFilter==='valid');
- const lots=data.lots.filter(l=>lineQty(l,stockLine)>0&&matches(l)&&status(l)).sort(ordered);
- const moves=[
-  ...data.jobs.filter(j=>j.line===stockLine&&item(data,j.code).type==='半成品').map(j=>({key:lotKey(j.code,j.batch,''),time:j.time,kind:'半成品完工入庫',qty:units(j.qty)})),
-  ...data.disposals.filter(r=>r.location===stockLine).map(r=>({...r,kind:r.action+' · '+r.id,qty:-r.qty})),
-  ...data.issues.filter(r=>r.line===stockLine).map(r=>({...r,kind:'領料入線'})),
-  ...data.jobs.filter(j=>j.line===stockLine).flatMap(j=>j.picks.map(p=>({...p,time:j.time,kind:'完工扣料 · '+j.batch,qty:-p.qty})))
- ].sort((a,b)=>b.time-a.time);
- return table(['品項','批號','供應商','效期','線邊餘量'],lots.map(l=>[esc(label(data,l.code)),esc(l.batch),esc(l.vendor),esc(l.expiry)+(usable(l)?'':' <span class="short">已過期</span>'),qtyText(l.code,lineQty(l,stockLine)/SCALE)]))+
- details('歷史異動 · '+stockLine+' 線',table(['時間','作業','品項','批號與供應商','異動量'],moves.flatMap(r=>{
-  const l=data.lots.find(l=>l.key===r.key);
-  return matches(l)&&status(l)?[[esc(stamp(r.time)),esc(r.kind),esc(label(data,l.code)),esc(lotName(l)),(r.qty>0?'+':'')+qtyText(l.code,r.qty/SCALE)]]:[];
- })));
-}
 function bomRow(edge={code:'',qty:'',loss:'0'}) {
  return '<div class="fields bomrow">'+field('子件',select('child',choices(null,edge.code),'required'))+
  field('淨用量',input('net',edge.qty,'inputmode="decimal"'))+field('損耗率 %',input('loss',edge.loss,'inputmode="decimal"'))+
@@ -902,19 +908,29 @@ function exportCsv() {
  const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=plan.code+'-'+plan.line+'-用料.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function openInventory(location='',status='') {
+ warehouseFilters=inventoryFilters(location,status);
+ qualityQuery='';qualityTarget='';stockHistoryTarget='';
+ go('quality');
+}
 document.addEventListener('click',async event=>{
  const el=event.target.closest('button');
  if(!el || busy) return;
  const d=el.dataset;
  try {
-  if('go' in d) go(d.go);
-  if('warehouseAlerts' in d) {
-   warehouseFilters={type:'',location:'',status:'alerts'};qualityQuery='';qualityTarget='';
-   go('quality');
+  if(d.go==='quality') openInventory();
+  else if('go' in d) go(d.go);
+  if('inventoryPreset' in d) {
+   const [, ,location,status]=INVENTORY_PRESETS.find(([id])=>id===d.inventoryPreset);
+   openInventory(location,status);
   }
-  if('qualityTarget' in d) {qualityTarget=d.qualityTarget;go('quality');}
-  if('refreshBoard' in d) refreshBoard();
-  if('boardLine' in d) {stockLine=d.boardLine;stockQuery='';stockFilter='all';go('stock');}
+  if('inventoryHistory' in d) {
+   stockHistoryTarget=d.inventoryHistory;qualityTarget='';go('quality');
+   $('inventoryHistoryTitle')?.focus();
+  }
+  if('warehouseAlerts' in d) openInventory('','alerts');
+  if('qualityTarget' in d) {qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');}
+  if('boardLine' in d) openInventory(d.boardLine);
   if('mode' in d) {
    if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
    else demonstration=false;
@@ -922,8 +938,8 @@ document.addEventListener('click',async event=>{
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardPeriod=demonstration?'all':'today';
    traceTab='batch';storeQuery='';traceStore='';
-   qualityTarget='';qualityQuery='';warehouseFilters={type:'',location:'',status:''};
-   stockLine='A'; stockQuery=''; stockFilter='all'; editing=''; bomEditing='';
+   qualityTarget='';qualityQuery='';warehouseFilters=inventoryFilters();stockHistoryTarget='';
+   editing='';bomEditing='';
    go('home');
   }
   if('traceTab' in d) {traceTab=d.traceTab;go('trace');}
@@ -1009,6 +1025,12 @@ document.addEventListener('change',e=>{
  if('warehouseFilter' in el.dataset) {
   warehouseFilters[el.name]=el.value;
   $('qualityRows').innerHTML=qualityRows();
+  for(const [id,,location,status] of INVENTORY_PRESETS) {
+   const control=document.querySelector('[data-inventory-preset="'+id+'"]');
+   const selected=inventoryPresetSelected(location,status);
+   control.setAttribute('aria-pressed',String(selected));
+   control.classList.toggle('primary',selected);
+  }
  }
  if(f?.id==='receiveForm'&&el.name==='supplier') $('otherSupplier').hidden=el.value!=='other';
  if(el.id==='boardPeriod') {boardPeriod=el.value;refreshBoard();}
@@ -1030,9 +1052,7 @@ document.addEventListener('change',e=>{
  if(el.id==='only') {plan.only=el.checked;showPlanResult();}
  if(el.id==='shipChoose') openShipment(el.value);
  if(f?.id==='shipForm'&&el.name==='store') $('customStore').hidden=el.value!=='other';
- if(el.id==='stockLine'||el.id==='stockFilter') {
-  stockLine=$('stockLine').value;stockFilter=$('stockFilter').value; sync();$('stockResults').innerHTML=stockResults();
- }
+
 });
 document.addEventListener('input',e=>{
  const el=e.target;
@@ -1046,7 +1066,6 @@ document.addEventListener('input',e=>{
  }
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
  if(el.id==='qualityQuery') {qualityQuery=el.value.trim();$('qualityRows').innerHTML=qualityRows();}
- if(el.id==='stockQuery') {stockQuery=el.value.trim();$('stockResults').innerHTML=stockResults();}
 });
 document.addEventListener('submit',async event=>{
  const form=event.target;
