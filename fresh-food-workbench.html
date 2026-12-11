@@ -663,7 +663,7 @@ function storeTraceView() {
  const quantity=records=>sumUnits(records,r=>jobs.get(r.batch)?.code,r=>r.qty);
  const picker=field('選擇門市或收貨對象',select('destination',options(
   [['','請選擇門市'],...destinations.map(name=>[name,name])],traceStore),'id="traceStorePicker"'));
- const detail=(traceStore?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
+ const detail=traceStore?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
   metrics([['出貨批次',num(batches(rows))+' 批'],['出貨紀錄',num(rows.length)+' 筆'],['已出貨量',quantity(rows)]])+
   (rows.length?table(['出貨單號','出貨時間','成品批號','品項','出貨量','作業'],rows.map(r=>{
    const job=jobs.get(r.batch);
@@ -671,7 +671,7 @@ function storeTraceView() {
     job?qtyText(job.code,r.qty):num(r.qty),
     job?button('追溯此批','data-trace-select="fg" data-trace-id="'+esc(job.batch)+'"'):dash];
   })):'<p class="muted">這個收貨對象目前沒有出貨紀錄。</p>'))
- :'');;
+ :'';
  return panel('<div class="fields">'+picker+'</div>'+form('traceStoreForm',field('門市或收貨對象',input('keyword',storeQuery,'type="search" placeholder="例如 中山"')),'搜尋門市'))+detail+
  panel('<h2>門市與收貨對象 · '+num(stores.length)+' 筆</h2>'+
   (stores.length?table(['收貨對象','成品批次','出貨筆數','已出貨量','作業'],stores.map(([name,records])=>[
