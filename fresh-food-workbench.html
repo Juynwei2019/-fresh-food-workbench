@@ -40,6 +40,7 @@ const dateFmt = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'nu
 const stampFmt = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
 const taiDate = (time=Date.now()) => dateFmt.format(time);
 const stamp = time => stampFmt.format(time);
+const taiMinute = time => new Date(time+8*3600000).toISOString().slice(0,16);
 const num = value => Number(value).toLocaleString('en-US',{maximumFractionDigits:4});
 const integer = (value, label) => {
  const n = Number(value);
@@ -142,7 +143,10 @@ function seed(now=Date.now()) {
  make('FG-001','A',100,'DEMO-FG-001',start+3004,today);
  make('FG-001','B',50,'DEMO-FG-002',start+3005,tomorrow);
  make('SF-RICE','A',10000,'DEMO-SF-EXPIRED',start+3006,taiDate(start));
- [['DEMO-FG-001',60,STORES[0]],['DEMO-FG-001',40,STORES[1]],['DEMO-FG-002',25,STORES[2]]].forEach(([batch,qty,to])=>ship(db,batch,to,qty,start+5000));
+ const firstShipment=ship(db,'DEMO-FG-001',STORES[0],60,start+5000,{eta:taiMinute(start+3600000)});
+ confirmDelivery(db,firstShipment.id,{arrived:taiMinute(start+1800000),signer:'範例簽收人',note:''},start+1800000);
+ ship(db,'DEMO-FG-001',STORES[1],40,start+5000,{eta:taiMinute(start+3600000)});
+ ship(db,'DEMO-FG-002',STORES[2],25,start+5000,{eta:taiMinute(now+3600000)});
  make('SF-RICE','B',960,'DEMO-SF-005',start+6000,taiDate(start));
  make('SF-CURRY','B',10,'DEMO-SF-006',start+6001,taiDate(start));
  make('FG-001','B',10,'DEMO-FG-EXPIRED',start+6002,taiDate(start));
@@ -221,7 +225,18 @@ function finish(db,args,calc,time=Date.now(),demoBatch) {
 
  return job;
 }
-function ship(db,batch,to,qty,time=Date.now()) {
+function parseTaipeiTime(value,label) {
+ assert(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&validDate(value.slice(0,10)),
+  '請填寫有效的'+label+'（台灣時間）。');
+ return Date.parse(value+':00+08:00');
+}
+const shipmentDeparture=record=>record.departedAt??record.time;
+function deliveryStatus(record,now=Date.now()) {
+ if(record.delivery) return record.eta==null?'已送達':record.delivery.time<=record.eta?'準時送達':'延遲送達';
+ if(record.eta==null) return '未登錄送達';
+ return now>record.eta?'逾時未確認':'待送達';
+}
+function ship(db,batch,to,qty,time=Date.now(),schedule) {
  const job=db.jobs.find(j=>j.batch===batch);
  assert(job&&item(db,job.code).type==='成品','找不到成品批次。');
  assert(usable(job,taiDate(time)),job.expiry?'此成品批次已過期。':'此批尚未設定效期，請先登錄效期。');
@@ -230,7 +245,25 @@ function ship(db,batch,to,qty,time=Date.now()) {
  const max=available(db,job,taiDate(time));
  assert(qty<=max,'此批目前最多可出貨 '+amount(db,job.code,max)+'。');
  const record={batch,to,qty,time,id:sequence(db.shipments,'id','SHP-'+taiDate(time).replaceAll('-',''))};
+ if(schedule) {
+  const departedAt=schedule.departure?parseTaipeiTime(schedule.departure,'實際出貨時間'):time;
+  const eta=parseTaipeiTime(schedule.eta,'預計送達時間');
+  assert(departedAt>=job.time&&departedAt<=time,'實際出貨時間須介於原完工時間與目前時間之間。');
+  assert(eta>=departedAt,'預計送達時間不得早於實際出貨時間。');
+  Object.assign(record,{departedAt,eta});
+ }
  db.shipments.push(record);
+ return record;
+}
+function confirmDelivery(db,id,entry,time=Date.now()) {
+ const record=db.shipments.find(r=>r.id===id);
+ assert(record,'找不到出貨單。');
+ assert(!record.delivery,'這張出貨單已確認送達。');
+ const signer=entry.signer.trim();
+ assert(signer,'請填寫簽收人。');
+ const arrived=entry.arrived?parseTaipeiTime(entry.arrived,'實際送達時間'):time;
+ assert(arrived>=shipmentDeparture(record)&&arrived<=time,'實際送達時間須介於實際出貨時間與目前時間之間。');
+ record.delivery={time:arrived,signer,note:entry.note.trim(),confirmedAt:time};
  return record;
 }
 let normalError='';
@@ -247,6 +280,7 @@ try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
 let demonstration=false, page='home', busy=false;
 let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview=null;
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', traceCode='', traceSelection=null;
+let deliveryTarget='', deliveryFilters={store:'',status:'',date:''};
 let traceTab='batch', storeQuery='', traceStore='';
 let boardPeriod='today', qualityQuery='', qualityTarget='';
 const inventoryFilters=(location='',status='')=>({type:'',location,status,balance:''});
@@ -341,7 +375,7 @@ function boardResults() {
  const jobs=data.jobs.filter(job=>item(data,job.code).type==='成品'&&inPeriod(job));
  const receipts=data.receipts.filter(inPeriod);
  const issues=data.issues.filter(inPeriod);
- const shipments=data.shipments.filter(inPeriod);
+ const shipments=data.shipments.filter(r=>inPeriod({time:shipmentDeparture(r)}));
  const jobsByBatch=new Map(data.jobs.map(job=>[job.batch,job]));
  const pending=data.jobs.map(job=>({...job,remaining:available(data,job)})).filter(job=>job.remaining>0).reverse();
  const expiryLimit=shiftDate(today,7);
@@ -426,7 +460,7 @@ function inventoryHistory(row) {
   for(const r of data.issues.filter(r=>r.key===row.key)) addMove(r.time,'領出至 '+r.line+' 線',-r.qty,r.id);
  } else if(row.location==='FG') {
   addMove(row.time,'成品完工入庫',row.qty,row.order);
-  for(const r of data.shipments.filter(r=>r.batch===row.batch)) addMove(r.time,'出貨至 '+r.to,-r.qty,r.id);
+  for(const r of data.shipments.filter(r=>r.batch===row.batch)) addMove(shipmentDeparture(r),'出貨至 '+r.to,-r.qty,r.id);
  } else {
   for(const r of data.issues.filter(r=>r.key===row.key&&r.line===row.location)) addMove(r.time,'領料入線',r.qty,r.id);
   if(row.source) {
@@ -618,9 +652,51 @@ function planResult() {
  (preview.previous?'<div class="message error">批次分配已變更，請重新確認。<br>更新前　'+esc(allocationText(preview.previous))+'<br>更新後　'+esc(allocationText(preview.picks))+'</div>':'')+
  allocationRows(preview.picks)+button(preview.previous?'確認新分配並儲存':'確認並儲存完工','data-finish','primary')):'');
 }
+function deliveryCells(record,now=Date.now()) {
+ const status=deliveryStatus(record,now);
+ return [esc(stamp(shipmentDeparture(record))),record.eta==null?dash:esc(stamp(record.eta)),
+  record.delivery?esc(stamp(record.delivery.time))+'<br>'+esc(record.delivery.signer):dash,
+  '<span class="'+(['逾時未確認','延遲送達'].includes(status)?'short':'')+'">'+status+'</span>'];
+}
+const DELIVERY_HEADERS=['實際出貨（台灣）','預計送達','實際送達／簽收人','送達狀態'];
 function shipmentRows(batch) {
- return table(['出貨單號','時間','收貨對象','出貨量'],[...data.shipments].reverse().filter(s=>s.batch===batch).map(s=>
-  [esc(s.id),esc(stamp(s.time)),esc(s.to),qtyText(data.jobs.find(j=>j.batch===batch).code,s.qty)]));
+ const job=data.jobs.find(j=>j.batch===batch);
+ return table(['出貨單號','收貨對象','出貨量',...DELIVERY_HEADERS],[...data.shipments].reverse().filter(s=>s.batch===batch).map(s=>
+  [esc(s.id),esc(s.to),qtyText(job.code,s.qty),...deliveryCells(s)]));
+}
+function deliveryRows() {
+ const jobs=new Map(data.jobs.map(j=>[j.batch,j])), now=Date.now();
+ const rows=data.shipments.filter(record=>
+  (!deliveryFilters.store||record.to===deliveryFilters.store)&&
+  (!deliveryFilters.status||deliveryStatus(record,now)===deliveryFilters.status)&&
+  (!deliveryFilters.date||taiDate(shipmentDeparture(record))===deliveryFilters.date));
+ return table(['出貨單號','成品批號','收貨對象','出貨量',...DELIVERY_HEADERS,'作業'],
+  rows.slice().sort((a,b)=>shipmentDeparture(b)-shipmentDeparture(a)||byText(b.id,a.id)).map(r=>{
+   const job=jobs.get(r.batch);
+   return [esc(r.id),esc(r.batch),esc(r.to),job?qtyText(job.code,r.qty):num(r.qty),...deliveryCells(r,now),
+    button(r.delivery?'查看簽收':'確認送達','data-delivery-id="'+esc(r.id)+'"')];
+  }));
+}
+function deliveryView() {
+ const selected=data.shipments.find(r=>r.id===deliveryTarget);
+ const destinations=[...new Set(data.shipments.map(r=>r.to))].sort(byText);
+ const statuses=['待送達','逾時未確認','準時送達','延遲送達','未登錄送達','已送達'];
+ const detail=selected?panel('<div class="row spread"><h2 id="deliveryTitle" tabindex="-1">'+esc(selected.id)+' · '+esc(selected.to)+'</h2>'+
+  button('收合','data-delivery-id=""')+'</div>'+
+  table(DELIVERY_HEADERS,[deliveryCells(selected)])+
+  (selected.delivery?'<p>確認登錄時間 '+esc(stamp(selected.delivery.confirmedAt))+'</p>'+
+   (selected.delivery.note?'<p>備註 '+esc(selected.delivery.note)+'</p>':''):
+   form('deliveryForm',
+    field('實際送達時間（台灣）',input('arrived','','type="datetime-local"')+
+     '<small class="muted">留空使用儲存當下時間。</small>')+
+    field('簽收人',input('signer','','required'))+
+    field('備註（選填）',input('note')),'儲存送達確認'))):'';
+ return detail+panel('<div class="row spread"><h2>送達追蹤</h2>'+button('更新狀態','data-refresh-delivery')+'</div>'+
+  '<div class="fields">'+
+  field('收貨對象',select('store',options([['','全部收貨對象'],...destinations.map(name=>[name,name])],deliveryFilters.store),'data-delivery-filter'))+
+  field('送達狀態',select('status',options([['','全部狀態'],...statuses.map(status=>[status,status])],deliveryFilters.status),'data-delivery-filter'))+
+  field('出貨日期（台灣）',input('date',deliveryFilters.date,'type="date" data-delivery-filter'))+
+  '</div><div id="deliveryRows">'+deliveryRows()+'</div>');
 }
 function shipView() {
  const pending=data.jobs.filter(j=>available(data,j)>0).reverse();
@@ -634,8 +710,11 @@ function shipView() {
  (available(data,chosen)>0?form('shipForm',
   field('收貨對象',select('store',options([['','請選擇'],...STORES.map(s=>[s,s]),['other','其他收貨對象']],'')))+
   '<div id="customStore" hidden>'+field('其他收貨對象',input('other'))+'</div>'+
-  field('出貨量',input('qty','','inputmode="numeric" required')),'儲存出貨'):'<p class="muted"> '+(usable(chosen)?'此批已無可出貨餘量。':chosen.expiry?'此批已過期。':'此批待補登效期。')+'</p>')+
- details('出貨紀錄 · '+chosen.batch,shipmentRows(chosen.batch),shipOpen):''));
+  field('出貨量',input('qty','','inputmode="numeric" required'))+
+  field('實際出貨時間（台灣）',input('departure','','type="datetime-local"')+
+   '<small class="muted">留空使用儲存當下時間。</small>')+
+  field('預計送達時間（台灣）',input('eta','','type="datetime-local" required')),'儲存出貨'):'<p class="muted"> '+(usable(chosen)?'此批已無可出貨餘量。':chosen.expiry?'此批已過期。':'此批待補登效期。')+'</p>')+
+ details('出貨紀錄 · '+chosen.batch,'<div id="shipHistory">'+shipmentRows(chosen.batch)+'</div>',shipOpen):''))+'<div id="deliveryTracking">'+deliveryView()+'</div>';
 }
 function shipMetrics(job,value) {
  const n=Number(value), max=available(data,job);
@@ -686,17 +765,17 @@ function storeTraceView() {
  const destinations=[...new Set([...STORES,...byStore.keys()])].sort(byText);
  const keyword=fold(storeQuery);
  const stores=[...byStore].filter(([name])=>fold(name).includes(keyword)).sort(([a],[b])=>byText(a,b));
- const rows=(byStore.get(traceStore)||[]).slice().sort((a,b)=>b.time-a.time||byText(b.id,a.id));
+ const rows=(byStore.get(traceStore)||[]).slice().sort((a,b)=>shipmentDeparture(b)-shipmentDeparture(a)||byText(b.id,a.id));
  const batches=records=>new Set(records.map(r=>r.batch)).size;
  const quantity=records=>sumUnits(records,r=>jobs.get(r.batch)?.code,r=>r.qty);
  const picker=field('選擇門市或收貨對象',select('destination',options(
   [['','請選擇門市'],...destinations.map(name=>[name,name])],traceStore),'id="traceStorePicker"'));
  const detail=traceStore?panel('<h2 id="traceStoreTitle" tabindex="-1">'+esc(traceStore)+' · 出貨紀錄</h2>'+
   metrics([['出貨批次',num(batches(rows))+' 批'],['出貨紀錄',num(rows.length)+' 筆'],['已出貨量',quantity(rows)]])+
-  (rows.length?table(['出貨單號','出貨時間','成品批號','品項','出貨量','作業'],rows.map(r=>{
+  (rows.length?table(['出貨單號','成品批號','品項','出貨量',...DELIVERY_HEADERS,'作業'],rows.map(r=>{
    const job=jobs.get(r.batch);
-   return [esc(r.id),esc(stamp(r.time)),esc(r.batch),job?esc(label(data,job.code)):dash,
-    job?qtyText(job.code,r.qty):num(r.qty),
+   return [esc(r.id),esc(r.batch),job?esc(label(data,job.code)):dash,
+    job?qtyText(job.code,r.qty):num(r.qty),...deliveryCells(r),
     job?button('追溯此批','data-trace-select="fg" data-trace-id="'+esc(job.batch)+'"'):dash];
   })):'<p class="muted">這個收貨對象目前沒有出貨紀錄。</p>'))
  :'';
@@ -785,7 +864,7 @@ function traceGraph(mode,root) {
   if(kind==='fg') {
    const lot=outputLots.get(record.batch);
    if(lot) return downstream('rm',lot,seen);
-   return (shipments.get(record.batch)||[]).map(r=>leaf(transaction('出貨',r,record.code,1,r.to)));
+   return (shipments.get(record.batch)||[]).map(r=>leaf(transaction('出貨',{...r,time:shipmentDeparture(r)},record.code,1,r.to+' · '+deliveryStatus(r))));
   }
   return [
    ...(lotIssues.get(record.key)||[]).map(r=>leaf(transaction('領料入線',r,record.code,SCALE,r.line+' 線'))),
@@ -839,7 +918,7 @@ function rawTrace(lot) {
  '<p>效期 '+esc(lot.expiry)+' · 原料庫 '+qtyText(lot.code,lot.warehouse/SCALE)+' · '+
  LINES.map(line=>line+' 線 '+qtyText(lot.code,lineQty(lot,line)/SCALE)).join(' · ')+'</p>'+
  details('按門市查看出貨',stores.map(to=>details(to,table(['出貨單號','成品批號','時間','出貨量'],shipments.filter(s=>s.to===to).map(s=>[
-  esc(s.id),esc(s.batch),esc(stamp(s.time)),qtyText(lookup.get(s.batch).code,s.qty)])))).join('')||'<p class="muted">目前沒有出貨紀錄。</p>')+
+  esc(s.id),esc(s.batch),esc(stamp(shipmentDeparture(s))),qtyText(lookup.get(s.batch).code,s.qty)])))).join('')||'<p class="muted">目前沒有出貨紀錄。</p>')+
  details('按成品批次查看',jobs.map(j=>details(j.batch+' · '+j.line+' 線',jobSummary(j)+
   (j.picks.some(p=>p.key===lot.key)?'<p>此批直接耗用 '+qtyText(lot.code,j.picks.find(p=>p.key===lot.key).qty/SCALE)+'</p>':
   '<p>透過半成品批次投料。</p>'+jobAncestors(data,j).filter(a=>a!==j&&a.picks.some(p=>p.key===lot.key)).map(a=>openTrace('fg',a.batch,a.code)).join(''))+shipmentRows(j.batch)+openTrace('fg',j.batch,j.code))).join('')||'<p class="muted">目前沒有耗用紀錄。</p>')+
@@ -931,6 +1010,12 @@ document.addEventListener('click',async event=>{
   if('warehouseAlerts' in d) openInventory('','alerts');
   if('qualityTarget' in d) {qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');}
   if('boardLine' in d) openInventory(d.boardLine);
+  if('deliveryId' in d) {
+   deliveryTarget=d.deliveryId;sync();$('deliveryTracking').innerHTML=deliveryView();
+   $('deliveryTitle')?.focus();
+   $('deliveryTitle')?.scrollIntoView({block:'start'});
+  }
+  if('refreshDelivery' in d) {sync();$('deliveryRows').innerHTML=deliveryRows();}
   if('mode' in d) {
    if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
    else demonstration=false;
@@ -938,6 +1023,7 @@ document.addEventListener('click',async event=>{
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardPeriod=demonstration?'all':'today';
    traceTab='batch';storeQuery='';traceStore='';
+   deliveryTarget='';deliveryFilters={store:'',status:'',date:''};
    qualityTarget='';qualityQuery='';warehouseFilters=inventoryFilters();stockHistoryTarget='';
    editing='';bomEditing='';
    go('home');
@@ -1018,6 +1104,10 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if('deliveryFilter' in el.dataset) {
+  deliveryFilters[el.name]=el.value;
+  sync();$('deliveryRows').innerHTML=deliveryRows();
+ }
  if(el.id==='traceStorePicker') {
   traceStore=el.value;sync();render();
   $('traceStorePicker').focus({preventScroll:true});
@@ -1110,8 +1200,16 @@ document.addEventListener('submit',async event=>{
    case 'shipForm': {
     const to=val('store')==='other'?val('other'):val('store');
     const qty=integer(val('qty'),'出貨量');
-    const r=await commit(db=>ship(db,shipBatch,to,qty));
+    const schedule={departure:val('departure'),eta:val('eta')};
+    const r=await commit(db=>ship(db,shipBatch,to,qty,Date.now(),schedule));
     shipOpen=true;render();message('出貨已儲存，出貨單號 '+r.id);break;
+   }
+   case 'deliveryForm': {
+    const entry={arrived:val('arrived'),signer:val('signer'),note:val('note')};
+    const r=await commit(db=>confirmDelivery(db,deliveryTarget,entry));
+    $('deliveryTracking').innerHTML=deliveryView();
+    if($('shipHistory')) $('shipHistory').innerHTML=shipmentRows(shipBatch);
+    message('已確認送達 · '+r.id+' · '+deliveryStatus(r));break;
    }
    case 'traceStoreForm':
     storeQuery=val('keyword');traceStore='';sync();render();break;

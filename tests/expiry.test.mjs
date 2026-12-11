@@ -141,3 +141,40 @@ test('包材收貨及領料共用配號，依庫位管理效期及處置', () =>
  run(`dispose(db,positionId(inventoryPositions(db)[0]),{qty:'50',operator:'品保',reason:'過期',action:'退貨'},tomorrow)`);
  assert.equal(run('packagingLot.warehouse/SCALE'), 450);
 });
+test('台灣出貨時間及預計送達驗證，失敗不扣庫存', () => {
+ run("db=seed(clock); var batch2='DEMO-FG-002'; var stockBefore=finishedBalance(db,findJob(db,batch2))");
+ assert.equal(run("parseTaipeiTime('2026-12-10T00:00','出貨時間')"), run('tomorrow'));
+ assert.throws(()=>run("ship(db,batch2,'驗收',3,clock,{departure:'2026-12-10T00:00',eta:'2026-12-10T02:00'})"),/目前時間/);
+ assert.throws(()=>run("ship(db,batch2,'驗收',3,clock,{departure:'2026-12-09T18:00',eta:'2026-12-09T17:59'})"),/不得早於實際出貨/);
+ assert.throws(()=>run("ship(db,batch2,'驗收',3,clock,{eta:'2026-02-30T18:00'})"),/有效的預計送達/);
+ assert.equal(run('finishedBalance(db,findJob(db,batch2))'), run('stockBefore'));
+});
+test('判定待送達、逾時、準時與延遲，簽收不再扣庫存', () => {
+ run(`
+  db=seed(clock);
+  var schedule={departure:'2026-12-09T18:00',eta:'2026-12-09T19:00'};
+  var deliveryOne=ship(db,batch2,'驗收',3,clock,schedule);
+  var deliveryTwo=ship(db,batch2,'驗收',2,clock,schedule);
+  var postShipBalance=finishedBalance(db,findJob(db,batch2));
+ `);
+ assert.equal(run('deliveryStatus(deliveryOne,deliveryOne.eta)'), '待送達');
+ assert.equal(run('deliveryStatus(deliveryOne,clock)'), '逾時未確認');
+ assert.throws(()=>run("confirmDelivery(db,deliveryOne.id,{arrived:'2026-12-09T17:59',signer:'簽收甲',note:''},clock)"),/實際送達時間/);
+ assert.throws(()=>run("confirmDelivery(db,deliveryOne.id,{arrived:'2026-12-10T00:00',signer:'簽收甲',note:''},clock)"),/實際送達時間/);
+ run("confirmDelivery(db,deliveryOne.id,{arrived:'2026-12-09T19:00',signer:'簽收甲',note:'後補'},clock)");
+ run("confirmDelivery(db,deliveryTwo.id,{arrived:'2026-12-09T19:01',signer:'簽收乙',note:''},clock)");
+ assert.equal(run('deliveryStatus(deliveryOne,clock)'), '準時送達');
+ assert.equal(run('deliveryStatus(deliveryTwo,clock)'), '延遲送達');
+ assert.equal(run('deliveryOne.delivery.confirmedAt'), run('clock'));
+ assert.equal(run('deliveryOne.delivery.note'), '後補');
+ assert.throws(()=>run("confirmDelivery(db,deliveryOne.id,{arrived:'',signer:'第二次',note:''},clock)"),/已確認送達/);
+ assert.equal(run('finishedBalance(db,findJob(db,batch2))'), run('postShipBalance'));
+});
+test('舊出貨單可補登簽收，保留出貨時間及數量', () => {
+ run("db=seed(clock); var legacy=ship(db,batch2,'驗收',1,clock)");
+ assert.equal(run('deliveryStatus(legacy,clock)'), '未登錄送達');
+ assert.equal(run('shipmentDeparture(legacy)'), run('clock'));
+ run("confirmDelivery(db,legacy.id,{arrived:'',signer:'簽收人',note:''},clock)");
+ assert.equal(run('deliveryStatus(legacy,clock)'), '已送達');
+ assert.equal(run('legacy.qty'), 1);
+});
