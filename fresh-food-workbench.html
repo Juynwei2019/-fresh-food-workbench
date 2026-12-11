@@ -10,6 +10,7 @@
 @media(max-width:760px){.board-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.board-stat{padding:10px}}
 .trace-tree,.trace-tree ul{list-style:none;margin:0;padding:0}.trace-tree ul{margin:6px 0 6px 12px;padding-left:14px;border-left:2px solid #a9c8b4}.trace-tree li{position:relative;margin:6px 0}.trace-tree ul>li:before{content:"";position:absolute;top:18px;left:-14px;width:14px;border-top:2px solid #a9c8b4}.trace-node{display:inline-grid;gap:1px;max-width:100%;text-align:left;overflow-wrap:anywhere;border-radius:8px;padding:5px 10px;background:#edf5ef;border:1px solid #d5e5da}.trace-node strong{display:block}.trace-node small{color:#475e51;font-weight:400}.trace-tree>li>.trace-node{border-color:#39795b}.trace-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}.trace-layout>section{min-width:0}
 @media(max-width:760px){.trace-tree ul{margin-left:4px;padding-left:9px}.trace-tree ul>li:before{left:-9px;width:9px}}
+.board-actions{margin-bottom:18px}.board-actions .board-stat{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.board-actions .board-stat h2{font-size:16px;margin:0}.board-actions .board-stat strong{font-size:clamp(19px,2.5vw,27px);margin:0}.board-actions .board-stat button{margin-top:auto}.board-actions .board-stat.has-overdue{border-top-color:#a14431}.board-bar{display:flex;align-items:center;gap:8px}.board-bar-track{flex:1;height:6px;min-width:0;background:#edf2ee;border-radius:99px;overflow:hidden}.board-bar-fill{display:block;height:100%;background:#398565;border-radius:inherit}.board-bar strong{min-width:2ch;text-align:right}
 </style>
 <div class="layout">
 <aside>
@@ -364,8 +365,50 @@ function boardView() {
  field('統計期間',select('period',options([['today','今天'],['week','近 7 天'],['all','全部紀錄']],boardPeriod),'id="boardPeriod"'))+
  button('重新整理','data-refresh-board')+'</div><div id="boardResults">'+boardResults()+'</div>';
 }
+function boardActions(pending,positions,now) {
+ const today=taiDate(now), limit=shiftDate(today,7);
+ const deliveries=data.shipments.map(record=>({record,status:deliveryStatus(record,now)}))
+  .filter(row=>row.status==='逾時未確認'||row.status==='待送達')
+  .sort((a,b)=>a.record.eta-b.record.eta||byText(a.record.id,b.record.id));
+ const overdue=deliveries.filter(row=>row.status==='逾時未確認').length;
+ const expiryAlerts=new Set(positions.filter(row=>!row.expiry||row.expiry<=limit).map(row=>row.key)).size;
+ const hold=new Set(positions.filter(row=>!row.expiry||row.expiry<today).map(row=>row.key)).size;
+ const cards=[
+  ['逾時未確認',num(overdue)+' 筆','已超過預計送達時間','查看逾時出貨','data-board-delivery="逾時未確認"',overdue>0],
+  ['待送達',num(deliveries.length-overdue)+' 筆','尚未確認且未逾時','查看待送達','data-board-delivery="待送達"'],
+  ['待出貨',num(pending.length)+' 批',pending.length?'可出貨 '+sumUnits(pending,r=>r.code,r=>r.remaining):'目前沒有可出貨批次','查看待出貨','data-board-pending'],
+  ['庫存效期提醒',num(expiryAlerts)+' 批','已過期或缺效期 '+num(hold)+' 批','查看倉庫效期提醒','data-warehouse-alerts']
+ ];
+ return '<section class="board-actions"><h2>目前待辦</h2><div class="board-stats">'+cards.map(([title,count,note,action,attrs,urgent])=>
+  '<section class="panel board-stat'+(urgent?' has-overdue':'')+'"><h2>'+title+'</h2><strong>'+esc(count)+'</strong><small>'+esc(note)+'</small>'+
+  button(action,attrs)+'</section>').join('')+'</div></section>'+
+ panel('<h2>優先追蹤送達</h2>'+ (deliveries.length?
+  table(['出貨單號','收貨對象','成品批號','預計送達','狀態','作業'],deliveries.slice(0,5).map(({record,status})=>[
+   esc(record.id),esc(record.to),esc(record.batch),esc(stamp(record.eta)),
+   '<span class="'+(status==='逾時未確認'?'short':'')+'">'+status+'</span>',
+   button('查看送達','data-board-delivery="'+status+'" data-board-shipment="'+esc(record.id)+'"')
+  ])):'<p class="muted">目前沒有待送達或逾時未確認的出貨單。</p>')+
+  (deliveries.length>5?'<p class="muted">依預計送達時間列出前 5 筆，共 '+num(deliveries.length)+' 筆。</p>':''));
+}
+function boardTrend(today) {
+ const days=new Map(Array.from({length:7},(_,index)=>[shiftDate(today,index-6),[0,0,0,0]]));
+ function count(records,slot,getTime) {
+  for(const record of records) {
+   const day=days.get(taiDate(getTime(record)));
+   if(day) day[slot]++;
+  }
+ }
+ count(data.receipts,0,r=>r.time);
+ count(data.issues,1,r=>r.time);
+ count(data.jobs.filter(job=>item(data,job.code)?.type==='成品'),2,r=>r.time);
+ count(data.shipments,3,shipmentDeparture);
+ const max=Math.max(1,...[...days.values()].flat());
+ const bar=n=>'<div class="board-bar"><span class="board-bar-track" aria-hidden="true"><span class="board-bar-fill" style="width:'+100*n/max+'%"></span></span><strong>'+num(n)+'</strong></div>';
+ return panel('<h2>近 7 天作業量</h2><p class="muted">依台灣日期計數，成品完工以批次計，其餘以紀錄筆數計。</p>'+
+  table(['日期','收貨','領料','成品完工','出貨'],[...days].map(([day,counts])=>[esc(day),...counts.map(bar)])));
+}
 function boardResults() {
- const today=taiDate();
+ const now=Date.now(), today=taiDate(now);
  const start=boardPeriod==='week'?shiftDate(today,-6):today;
  const inPeriod=record=>{
   if(boardPeriod==='all') return true;
@@ -377,9 +420,7 @@ function boardResults() {
  const issues=data.issues.filter(inPeriod);
  const shipments=data.shipments.filter(r=>inPeriod({time:shipmentDeparture(r)}));
  const jobsByBatch=new Map(data.jobs.map(job=>[job.batch,job]));
- const pending=data.jobs.map(job=>({...job,remaining:available(data,job)})).filter(job=>job.remaining>0).reverse();
- const expiryLimit=shiftDate(today,7);
- const alerts=new Set(inventoryPositions(data).filter(r=>!r.expiry||r.expiry<=expiryLimit).map(r=>r.key)).size;
+ const pending=data.jobs.map(job=>({...job,remaining:available(data,job,today)})).filter(job=>job.remaining>0).sort(ordered);
  const finishedQty=rows=>rows.length?sumUnits(rows,r=>r.code,r=>r.qty):dash;
  const shippedQty=rows=>rows.length?sumUnits(rows,r=>jobsByBatch.get(r.batch).code,r=>r.qty):dash;
  const stats=[
@@ -388,7 +429,7 @@ function boardResults() {
   ['完工',finishedQty(jobs),num(jobs.length)+' 批完工'],
   ['出貨',shippedQty(shipments),num(shipments.length)+' 張出貨單']
  ];
- return '<p class="muted">'+esc(boardPeriod==='all'?'全部紀錄 · 台灣時間':start===today?today+' · 台灣時間':start+' 至 '+today+' · 台灣時間')+'</p>'+
+ return boardActions(pending,inventoryPositions(data),now)+'<h2>期間統計</h2><p class="muted">'+esc(boardPeriod==='all'?'全部紀錄 · 台灣時間':start===today?today+' · 台灣時間':start+' 至 '+today+' · 台灣時間')+'</p>'+
  '<div class="board-stats">'+stats.map(([heading,value,note])=>'<section class="panel board-stat"><h2>'+heading+'</h2><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></section>').join('')+'</div>'+
  panel('<h2>各產線進度</h2>'+table(['產線','期間領料','期間完工','期間出貨','目前有效線邊批次','作業'],LINES.map(line=>{
   const lineJobs=jobs.filter(job=>job.line===line);
@@ -398,12 +439,11 @@ function boardResults() {
    esc(finishedQty(lineJobs))+' · '+num(lineJobs.length)+' 批',esc(shippedQty(lineShipments)),num(active)+' 批',
    button('查線邊庫存','data-board-line="'+line+'"')];
  })))+
- panel('<h2>目前待出貨 · '+num(pending.length)+' 批</h2>'+table(['成品批號','產線','可出貨量','作業'],pending.map(job=>[
+ panel('<h2 id="boardPendingTitle" tabindex="-1">目前待出貨 · '+num(pending.length)+' 批</h2>'+table(['成品批號','產線','可出貨量','作業'],pending.map(job=>[
   esc(job.batch)+'<br><span class="muted">'+esc(label(data,job.code))+'</span>',esc(job.line+' 線'),qtyText(job.code,job.remaining),
   button('登錄出貨','data-ship="'+esc(job.batch)+'"')
  ])))+
- panel('<h2>庫存效期提醒 · '+num(alerts)+' 批</h2><p class="muted">含原料、包材、半成品及成品的已過期、未設定效期與 7 天內到期批次。</p>'+
- button('查看倉庫效期提醒','data-warehouse-alerts'));
+ boardTrend(today);
 }
 function inventoryPositions(db,includeZero=false) {
  const rows=[];
@@ -691,7 +731,7 @@ function deliveryView() {
      '<small class="muted">留空使用儲存當下時間。</small>')+
     field('簽收人',input('signer','','required'))+
     field('備註（選填）',input('note')),'儲存送達確認'))):'';
- return detail+panel('<div class="row spread"><h2>送達追蹤</h2>'+button('更新狀態','data-refresh-delivery')+'</div>'+
+ return detail+panel('<div class="row spread"><h2 id="deliveryTrackingTitle" tabindex="-1">送達追蹤</h2>'+button('更新狀態','data-refresh-delivery')+'</div>'+
   '<div class="fields">'+
   field('收貨對象',select('store',options([['','全部收貨對象'],...destinations.map(name=>[name,name])],deliveryFilters.store),'data-delivery-filter'))+
   field('送達狀態',select('status',options([['','全部狀態'],...statuses.map(status=>[status,status])],deliveryFilters.status),'data-delivery-filter'))+
@@ -1010,6 +1050,17 @@ document.addEventListener('click',async event=>{
   if('warehouseAlerts' in d) openInventory('','alerts');
   if('qualityTarget' in d) {qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');}
   if('boardLine' in d) openInventory(d.boardLine);
+  if('boardPending' in d) {
+   $('boardPendingTitle').focus();
+   $('boardPendingTitle').scrollIntoView({block:'start'});
+  }
+  if('boardDelivery' in d) {
+   deliveryFilters={store:'',status:d.boardDelivery,date:''};
+   deliveryTarget=d.boardShipment||'';
+   go('ship');
+   const target=$('deliveryTitle')||$('deliveryTrackingTitle');
+   target.focus();target.scrollIntoView({block:'start'});
+  }
   if('deliveryId' in d) {
    deliveryTarget=d.deliveryId;sync();$('deliveryTracking').innerHTML=deliveryView();
    $('deliveryTitle')?.focus();

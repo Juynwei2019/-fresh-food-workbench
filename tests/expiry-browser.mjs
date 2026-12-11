@@ -92,6 +92,28 @@ async function scenario() {
  check(filters('location').value==='B'&&warehouseRows().every(row=>row.cells[2].textContent==='B 線'),'看板的線邊庫存捷徑預選 B 線');
  nav('board');
  check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
+ const actionCards=()=>[...document.querySelectorAll('.board-actions .board-stat')].map(card=>card.querySelector('strong').textContent).join('|');
+ check(actionCards().startsWith('1 筆|1 筆|1 批|'),'看板以實際狀態區分逾時、待送達與待出貨');
+ const period=$('boardPeriod');
+ period.value='today';period.dispatchEvent(new Event('change',{bubbles:true}));
+ check(actionCards().startsWith('1 筆|1 筆|1 批|')&&!$('boardResults').textContent.includes('160 盒'),'期間只影響統計，不隱藏目前待辦');
+ period.value='all';period.dispatchEvent(new Event('change',{bubbles:true}));
+ const trend=[...document.querySelectorAll('#boardResults section')].find(el=>el.querySelector('h2')?.textContent==='近 7 天作業量');
+ const trendRows=[...trend.querySelectorAll('tbody tr')];
+ check(trendRows.length===7&&trendRows[5].cells[4].textContent==='3','七日趨勢按台灣出貨日期統計');
+ click('[data-board-pending]');
+ check(document.activeElement.id==='boardPendingTitle'&&$('boardPendingTitle').textContent.includes('1 批'),'待出貨捷徑定位到可出貨批次');
+ const priority=[...document.querySelectorAll('[data-board-shipment]')];
+ check(priority.length===2&&priority[0].closest('tr').textContent.includes('松江門市')&&
+  !priority.some(el=>el.closest('tr').textContent.includes('中山門市')),'優先清單依預計送達排序並排除已簽收');
+ click('.board-actions [data-board-delivery="待送達"]');
+ check($('deliveryRows').textContent.includes('站前門市')&&!$('deliveryRows').textContent.includes('松江門市'),'待送達捷徑帶入正確篩選');
+ nav('board');click('[data-board-shipment]');
+ check($('deliveryTitle').textContent.includes('松江門市')&&Boolean($('deliveryForm')),'優先清單可直接開啟指定出貨單的送達確認');
+ const deliveryStatusFilter=document.querySelector('[data-delivery-filter][name="status"]');
+ deliveryStatusFilter.value='';deliveryStatusFilter.dispatchEvent(new Event('change',{bubbles:true}));
+ click('[data-delivery-id=""]');
+ nav('board');
  click('[data-warehouse-alerts]');
  check(filters('status').value==='alerts'&&warehouseRows().every(row=>row.cells[4].textContent!=='有效'),'看板直達倉庫效期提醒');
  filter('type','半成品');filter('location','A');filter('status','已過期未處置');
