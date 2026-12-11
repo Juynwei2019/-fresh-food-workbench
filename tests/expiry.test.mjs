@@ -178,3 +178,13 @@ test('舊出貨單可補登簽收，保留出貨時間及數量', () => {
  assert.equal(run('deliveryStatus(legacy,clock)'), '已送達');
  assert.equal(run('legacy.qty'), 1);
 });
+test('七日演練含分日作業、歷史延遲送達及兩庫位包材', () => {
+ run("db=seed(clock); var historicalJob=findJob(db,'DEMO-FG-003'); var historicalShipment=db.shipments.find(r=>r.batch===historicalJob.batch)");
+ assert.equal(run("db.jobs.filter(j=>j.code==='FG-001').reduce((sum,j)=>sum+j.qty,0)"), 170);
+ assert.equal(run('db.shipments.reduce((sum,r)=>sum+r.qty,0)'), 135);
+ assert.equal(run("deliveryStatus(historicalShipment,clock)"), '延遲送達');
+ assert.equal(run('historicalShipment.delivery.time-historicalShipment.eta'), 30*60000);
+ assert.equal(run('finishedBalance(db,historicalJob)'), 0);
+ assert.equal(run("new Set(db.receipts.map(r=>taiDate(r.time))).size"), 3);
+ assert.equal(run("inventoryPositions(db).filter(r=>r.batch==='DEMO-PK-002').map(r=>r.location+':'+r.balance/SCALE).join()"), 'PK:100,C:20');
+});

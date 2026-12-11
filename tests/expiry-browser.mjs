@@ -33,6 +33,15 @@ async function scenario() {
  const submit=async form=>{$(form).requestSubmit();await wait();};
  const before=localStorage.getItem(KEY);
  click('[data-mode]');
+ click('[data-demo-plan]');
+ check($('planForm').elements.code.value==='FG-001'&&$('planForm').elements.qty.value==='100','範例首頁可直接開始 100 盒試算');
+ nav('home');
+ click('#page [data-batch="DEMO-FG-003"]');
+ check($('traceSelected').textContent.includes('延遲送達')&&$('traceSelected').textContent.includes('站前門市'),'範例首頁可查歷史延遲送達');
+ nav('home');
+ click('#page [data-batch="DEMO-PK-002"]');
+ check($('traceSelected').textContent.includes('C 線 20 組')&&$('traceSelected').textContent.includes('包材庫帳面量 100 組'),'範例包材分列倉庫與 C 線');
+ nav('home');
  click('#page [data-go="quality"]');
  check($('qualityRows')&&document.querySelector('nav [data-go="quality"]').hasAttribute('aria-current')&&
   !document.querySelector('nav [data-go="stock"],nav [data-go="rawStock"]'),'首頁及導覽共用單一庫存管理入口');
@@ -91,16 +100,16 @@ async function scenario() {
  click('[data-board-line="B"]');
  check(filters('location').value==='B'&&warehouseRows().every(row=>row.cells[2].textContent==='B 線'),'看板的線邊庫存捷徑預選 B 線');
  nav('board');
- check($('boardResults').textContent.includes('160 盒')&&$('boardResults').textContent.includes('125 盒'),'看板 160 盒完工、125 盒出貨');
+ check($('boardResults').textContent.includes('170 盒')&&$('boardResults').textContent.includes('135 盒'),'看板 170 盒完工、135 盒出貨');
  const actionCards=()=>[...document.querySelectorAll('.board-actions .board-stat')].map(card=>card.querySelector('strong').textContent).join('|');
  check(actionCards().startsWith('1 筆|1 筆|1 批|'),'看板以實際狀態區分逾時、待送達與待出貨');
  const period=$('boardPeriod');
  period.value='today';period.dispatchEvent(new Event('change',{bubbles:true}));
- check(actionCards().startsWith('1 筆|1 筆|1 批|')&&!$('boardResults').textContent.includes('160 盒'),'期間只影響統計，不隱藏目前待辦');
+ check(actionCards().startsWith('1 筆|1 筆|1 批|')&&!$('boardResults').textContent.includes('170 盒'),'期間只影響統計，不隱藏目前待辦');
  period.value='all';period.dispatchEvent(new Event('change',{bubbles:true}));
  const trend=[...document.querySelectorAll('#boardResults section')].find(el=>el.querySelector('h2')?.textContent==='近 7 天作業量');
  const trendRows=[...trend.querySelectorAll('tbody tr')];
- check(trendRows.length===7&&trendRows[5].cells[4].textContent==='3','七日趨勢按台灣出貨日期統計');
+ check(trendRows.length===7&&trendRows[4].cells[4].textContent==='1'&&trendRows[5].cells[4].textContent==='3','七日趨勢按台灣出貨日期區分兩天');
  click('[data-board-pending]');
  check(document.activeElement.id==='boardPendingTitle'&&$('boardPendingTitle').textContent.includes('1 批'),'待出貨捷徑定位到可出貨批次');
  const priority=[...document.querySelectorAll('[data-board-shipment]')];
@@ -135,7 +144,7 @@ async function scenario() {
   control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));
  };
  const tracking=()=>$('deliveryRows').textContent;
- check(['準時送達','逾時未確認','待送達'].every(status=>tracking().includes(status)),'演練可查三種送達狀態');
+ check(['準時送達','延遲送達','逾時未確認','待送達'].every(status=>tracking().includes(status)),'演練可查四種送達狀態');
  deliveryFilter('status','逾時未確認');
  check(tracking().includes('松江門市')&&!tracking().includes('中山門市'),'送達追蹤依逾時狀態篩選');
  deliveryFilter('store','中山門市');
@@ -153,9 +162,9 @@ async function scenario() {
  await traceSearch('all','');
  check(traceRows().length===data.jobs.length+data.lots.filter(l=>!l.source).length&&!$('traceSelected'),'空白關鍵字列出所有批號，半成品不重複');
  await traceSearch('all','咖哩飯');
- check(traceRows().length===3&&!$('traceSelected'),'品名關鍵字列出所有匹配成品並等待選批');
+ check(traceRows().length===4&&!$('traceSelected'),'品名關鍵字列出所有匹配成品並等待選批');
  await traceSearch('fg','demo-fg-00');
- check(traceRows().length===2,'批號片段不分大小寫');
+ check(traceRows().length===3,'批號片段不分大小寫');
  traceRows().find(el=>el.dataset.traceId==='DEMO-FG-001').click();
  check($('traceGraphTitle').textContent.includes('DEMO-FG-001')&&document.querySelector('.trace-layout').textContent.includes('DEMO-SF-001')&&
   document.querySelector('.trace-layout').textContent.includes('DEMO-RM-001')&&document.querySelector('.trace-layout').textContent.includes('中山門市'),

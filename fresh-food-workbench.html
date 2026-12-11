@@ -151,6 +151,24 @@ function seed(now=Date.now()) {
  make('SF-RICE','B',960,'DEMO-SF-005',start+6000,taiDate(start));
  make('SF-CURRY','B',10,'DEMO-SF-006',start+6001,taiDate(start));
  make('FG-001','B',10,'DEMO-FG-EXPIRED',start+6002,taiDate(start));
+ // Spread a separate C-line batch across earlier dates for the seven-day board.
+ const day=offset=>start-offset*86400000;
+ const historical=[
+  ['RM-001','DEMO-RM-HIST-RICE','禾田米業',960,day(5)],
+  ['RM-003','DEMO-RM-HIST-CHICKEN','晨鮮農產',700,day(4)],
+  ['RM-002','DEMO-RM-HIST-SAUCE','日和食品',400,day(4)],
+  ['PK-001','DEMO-PK-002','日和食品',120,day(4)]
+ ];
+ for(const [code,batch,vendor,qty,receivedAt] of historical) {
+  const received=receipt(db,{code,batch,vendor,qty:qty*SCALE,expiry},receivedAt);
+  issue(db,received.key,'C',(code==='PK-001'?20:qty)*SCALE,day(3));
+ }
+ make('SF-RICE','C',960,'DEMO-SF-007',day(2),taiDate(day(1)));
+ make('SF-CURRY','C',10,'DEMO-SF-008',day(2)+1000,taiDate(day(1)));
+ make('FG-001','C',10,'DEMO-FG-003',day(1),taiDate(day(1)));
+ const historicalShipment=ship(db,'DEMO-FG-003',STORES[2],10,day(1)+1800000,{eta:taiMinute(day(1)+3600000)});
+ confirmDelivery(db,historicalShipment.id,{arrived:taiMinute(day(1)+5400000),signer:'站前值班人員',note:'範例：較原定時間晚 30 分鐘。'},day(1)+6000000);
+ for(const records of [db.receipts,db.issues,db.jobs,db.shipments]) records.sort((a,b)=>a.time-b.time);
  return db;
 }
 function item(db,code) { return db.items.find(i=>i.code===code); }
@@ -358,7 +376,20 @@ function home() {
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
  '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
  '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
- (demonstration?'<footer>演練批號　'+button('DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+' '+button('DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+'</footer>':'');
+ (demonstration?demoGuide():'');
+}
+function demoGuide() {
+ return '<section class="section">'+panel('<h2>範例演練</h2>'+
+  '<p class="muted">先在看板查看七日作業與待辦，再依需要演練補料、效期處置或送達追溯。</p>'+
+  '<div class="row">'+
+  button('七日看板與待辦','data-go="board"')+
+  button('試算 100 盒的用料','data-demo-plan')+
+  button('查過期庫存','data-inventory-preset="alerts"')+
+  button('查成品來源 DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+
+  button('查延遲送達批次 DEMO-FG-003','data-trace="fg" data-batch="DEMO-FG-003"')+
+  button('查包材入線 DEMO-PK-002','data-trace="rm" data-batch="DEMO-PK-002"')+
+  button('查雞腿肉 DEMO-RM-003','data-trace="rm" data-batch="DEMO-RM-003"')+
+  '</div>')+'</section>';
 }
 function boardView() {
  return '<div class="row spread board-toolbar">'+
@@ -1050,6 +1081,9 @@ document.addEventListener('click',async event=>{
   if('warehouseAlerts' in d) openInventory('','alerts');
   if('qualityTarget' in d) {qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');}
   if('boardLine' in d) openInventory(d.boardLine);
+  if('demoPlan' in d) {
+   plan={code:'FG-001',line:'A',qty:'100',only:false};preview=null;go('plan');
+  }
   if('boardPending' in d) {
    $('boardPendingTitle').focus();
    $('boardPendingTitle').scrollIntoView({block:'start'});
