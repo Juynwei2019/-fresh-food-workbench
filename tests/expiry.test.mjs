@@ -188,3 +188,32 @@ test('七日演練含分日作業、歷史延遲送達及兩庫位包材', () =>
  assert.equal(run("new Set(db.receipts.map(r=>taiDate(r.time))).size"), 3);
  assert.equal(run("inventoryPositions(db).filter(r=>r.batch==='DEMO-PK-002').map(r=>r.location+':'+r.balance/SCALE).join()"), 'PK:100,C:20');
 });
+test('異常分析依庫位分列過期餘量，排除零餘量及仍有效的庫存', () => {
+ run(`
+  db=seed(clock);
+  var packageLot=findLot(db,'DEMO-PK-002');
+  packageLot.expiry=shiftDate(today,-2);
+  delete findJob(db,'DEMO-FG-002').expiry;
+  var anomalies=anomalyRecords(db,clock);
+ `);
+ assert.equal(run("anomalies.pending.filter(r=>r.batch==='DEMO-PK-002').map(r=>r.location+':'+r.qty+':'+r.elapsed).join()"), 'PK:100:2,C:20:2');
+ assert.equal(run("anomalies.pending.filter(r=>r.kind==='missing').map(r=>r.batch+':'+r.qty).join()"), 'DEMO-FG-002:25');
+ assert.equal(run("anomalies.pending.some(r=>r.batch==='DEMO-SF-001')"), false);
+ run("dispose(db,anomalies.pending.find(r=>r.batch==='DEMO-PK-002'&&r.location==='C').target,{qty:'20',operator:'品保',reason:'過期',action:'報廢'},clock)");
+ assert.equal(run("anomalyRecords(db,clock).pending.filter(r=>r.batch==='DEMO-PK-002').map(r=>r.location).join()"), 'PK');
+});
+test('逾時未確認與已確認延遲分開，無預計時間的舊單不納入', () => {
+ run(`
+  db=seed(clock);
+  var overdue=db.shipments.find(r=>r.to==='松江門市');
+  ship(db,'DEMO-FG-002','未設定預計送達',1,clock);
+  var snapshot=JSON.stringify(db);
+  anomalies=anomalyRecords(db,clock);
+ `);
+ assert.equal(run("anomalies.pending.filter(r=>r.kind==='overdue').map(r=>r.to).join()"), '松江門市');
+ assert.equal(run("anomalies.history.map(r=>r.to+':'+r.elapsed/60000).join()"), '站前門市:30');
+ assert.equal(run('JSON.stringify(db)'), run('snapshot'));
+ run("confirmDelivery(db,overdue.id,{arrived:'',signer:'品保',note:''},clock)");
+ assert.equal(run("anomalyRecords(db,clock).pending.some(r=>r.ref===overdue.id)"), false);
+ assert.equal(run("anomalyRecords(db,clock).history.some(r=>r.ref===overdue.id)"), true);
+});

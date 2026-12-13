@@ -32,7 +32,7 @@ const STORES = ['中山門市','松江門市','站前門市'];
 const TYPES = ['成品','半成品','原料','包材'];
 const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
- home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
+ home:['作業首頁','⌂'], board:['營運看板','▦'], anomalies:['異常分析','!'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
  ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -302,6 +302,8 @@ let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', t
 let deliveryTarget='', deliveryFilters={store:'',status:'',date:''};
 let traceTab='batch', storeQuery='', traceStore='';
 let boardPeriod='today', qualityQuery='', qualityTarget='';
+const anomalyFilters=()=>({kind:'',location:'',store:'',keyword:''});
+let anomalyTab='pending', anomalyFilter=anomalyFilters();
 const inventoryFilters=(location='',status='')=>({type:'',location,status,balance:''});
 let warehouseFilters=inventoryFilters(), stockHistoryTarget='';
 let editing='', bomEditing='';
@@ -362,12 +364,12 @@ const lotName=l=>l.vendor?l.batch+' · '+l.vendor:l.batch;
 const qtyText=(code,qty)=>esc(amount(data,code,qty));
 function render() {
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
- $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
+ $('mainNav').innerHTML=nav(['home','board','anomalies','receive','issue','plan','ship']);
  $('supportNav').innerHTML=nav(['quality','trace','items','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,anomalies:anomalyView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
@@ -410,7 +412,8 @@ function boardActions(pending,positions,now) {
   ['待出貨',num(pending.length)+' 批',pending.length?'可出貨 '+sumUnits(pending,r=>r.code,r=>r.remaining):'目前沒有可出貨批次','查看待出貨','data-board-pending'],
   ['庫存效期提醒',num(expiryAlerts)+' 批','已過期或缺效期 '+num(hold)+' 批','查看倉庫效期提醒','data-warehouse-alerts']
  ];
- return '<section class="board-actions"><h2>目前待辦</h2><div class="board-stats">'+cards.map(([title,count,note,action,attrs,urgent])=>
+ return '<section class="board-actions"><div class="row spread"><h2>目前待辦</h2>'+
+  button('開啟異常分析','data-go="anomalies"')+'</div><div class="board-stats">'+cards.map(([title,count,note,action,attrs,urgent])=>
   '<section class="panel board-stat'+(urgent?' has-overdue':'')+'"><h2>'+title+'</h2><strong>'+esc(count)+'</strong><small>'+esc(note)+'</small>'+
   button(action,attrs)+'</section>').join('')+'</div></section>'+
  panel('<h2>優先追蹤送達</h2>'+ (deliveries.length?
@@ -475,6 +478,100 @@ function boardResults() {
   button('登錄出貨','data-ship="'+esc(job.batch)+'"')
  ])))+
  boardTrend(today);
+}
+const ANOMALY_KIND={
+ expired:'過期庫存未處置', missing:'成品缺效期', overdue:'出貨逾時未確認', late:'已確認延遲送達'
+};
+function anomalyRecords(db,now=Date.now()) {
+ const today=taiDate(now);
+ const pending=[], history=[];
+ const jobs=new Map(db.jobs.map(job=>[job.batch,job]));
+ for(const row of inventoryPositions(db)) {
+  const kind=row.expiry&&row.expiry<today?'expired':!row.expiry&&row.location==='FG'?'missing':'';
+  if(kind) pending.push({
+   kind,batch:row.batch,code:row.code,location:row.location,vendor:row.vendor,
+   qty:row.balance/row.scale,expiry:row.expiry,target:positionId(row),order:row.order,
+   elapsed:kind==='expired'?(Date.parse(today)-Date.parse(row.expiry))/86400000:0
+  });
+ }
+ for(const record of db.shipments) {
+  const status=deliveryStatus(record,now);
+  if(status!=='逾時未確認'&&status!=='延遲送達') continue;
+  const kind=status==='逾時未確認'?'overdue':'late';
+  const arrival=record.delivery?.time;
+  const entry={kind,batch:record.batch,code:jobs.get(record.batch)?.code,to:record.to,
+   qty:record.qty,ref:record.id,eta:record.eta,arrival,elapsed:(arrival??now)-record.eta};
+  (kind==='overdue'?pending:history).push(entry);
+ }
+ pending.sort((a,b)=>Object.keys(ANOMALY_KIND).indexOf(a.kind)-Object.keys(ANOMALY_KIND).indexOf(b.kind)||
+  b.elapsed-a.elapsed||byText(a.batch,b.batch));
+ history.sort((a,b)=>b.arrival-a.arrival||byText(a.ref,b.ref));
+ return {pending,history};
+}
+function delayDuration(milliseconds) {
+ const minutes=Math.ceil(milliseconds/60000);
+ if(minutes===1&&milliseconds<60000) return '不到 1 分鐘';
+ const hours=Math.floor(minutes/60);
+ return (hours?num(hours)+' 小時 ':'')+num(minutes%60)+' 分鐘';
+}
+function anomalyAnalysis(rows,now) {
+ const start=shiftDate(taiDate(now),-6), totals=new Map();
+ for(const row of rows) {
+  if(taiDate(row.arrival)<start||row.arrival>now) continue;
+  totals.set(row.to,(totals.get(row.to)||0)+1);
+ }
+ const ranking=[...totals].sort(([a,x],[b,y])=>y-x||byText(a,b));
+ return '<h3>近 7 天各門市延遲次數</h3><p class="muted">依實際送達日計算，套用目前篩選。</p>'+
+  table(['門市或收貨對象','延遲出貨單'],ranking.map(([store,count])=>[esc(store),num(count)+' 筆']));
+}
+function anomalyRows(rows,now) {
+ const terms=fold(anomalyFilter.keyword).split(/\s+/).filter(Boolean);
+ const filtered=rows.filter(row=>{
+  const text=fold([row.batch,row.code,item(data,row.code)?.name,row.location?stockLocation(row.location):'',
+   row.vendor,row.to,row.ref,row.order].filter(Boolean).join(' '));
+  return (!anomalyFilter.kind||row.kind===anomalyFilter.kind)&&
+   (!anomalyFilter.location||row.location===anomalyFilter.location)&&
+   (!anomalyFilter.store||row.to===anomalyFilter.store)&&terms.every(term=>text.includes(term));
+ });
+ const body=filtered.length?table(['異常類型','品項與批號','庫位／收貨對象','影響量','判定依據','作業'],filtered.map(row=>{
+  const labelText=row.code?label(data,row.code):dash;
+  const batch=esc(row.batch)+(row.ref?'<br>'+esc(row.ref):'');
+  const quantity=row.code?qtyText(row.code,row.qty):num(row.qty);
+  const location=row.location?stockLocation(row.location):row.to;
+  const evidence={
+   expired:()=>esc(row.expiry)+' 到期<br>過期 '+num(row.elapsed)+' 天',
+   missing:()=> '尚缺批次效期'+(row.order?'<br>'+esc(row.order):''),
+   overdue:()=> '預計 '+esc(stamp(row.eta))+'<br>逾時 '+esc(delayDuration(row.elapsed)),
+   late:()=> '預計 '+esc(stamp(row.eta))+'<br>實際 '+esc(stamp(row.arrival))+'<br>延遲 '+esc(delayDuration(row.elapsed))
+  }[row.kind]();
+  const actions=row.target?button(row.kind==='expired'?'登錄處置':'補登效期',
+   'data-quality-target="'+esc(row.target)+'" data-anomaly-location="'+row.location+'"'):
+   button(row.kind==='late'?'查看簽收':'確認送達','data-board-delivery="'+
+    (row.kind==='late'?'延遲送達':'逾時未確認')+'" data-board-shipment="'+esc(row.ref)+'"')+
+   ' '+openTrace('fg',row.batch,row.code);
+  return [ANOMALY_KIND[row.kind],esc(labelText)+'<br>'+batch,esc(location),quantity,evidence,'<div class="row">'+actions+'</div>'];
+ })):'<p class="muted">'+(rows.length?'沒有符合篩選條件的異常。':'目前沒有'+(anomalyTab==='history'?'歷史延遲紀錄。':'待處理異常。'))+'</p>';
+ return '<p class="muted" role="status">符合條件 '+num(filtered.length)+' 筆</p>'+body+
+  (anomalyTab==='history'?anomalyAnalysis(filtered,now):'');
+}
+function anomalyView() {
+ const now=Date.now(), groups=anomalyRecords(data,now), rows=groups[anomalyTab];
+ const kinds=anomalyTab==='pending'?['expired','missing','overdue']:['late'];
+ const stores=[...new Set(rows.map(row=>row.to).filter(Boolean))].sort(byText);
+ const control=(name,choices,placeholder)=>select(name,options([['',placeholder],...choices],anomalyFilter[name]),'data-anomaly-filter');
+ return panel('<div class="row spread"><div class="row" aria-label="異常範圍">'+
+  [['pending','待處理'],['history','歷史異常']].map(([tab,label])=>button(label+' · '+num(groups[tab].length),
+   'data-anomaly-tab="'+tab+'" aria-pressed="'+(anomalyTab===tab)+'"',anomalyTab===tab?'primary':'')).join('')+
+  '</div>'+button('重新整理','data-refresh-anomalies')+'</div>')+
+ panel('<div class="fields">'+field('異常類型',control('kind',kinds.map(kind=>[kind,ANOMALY_KIND[kind]]),'全部類型'))+
+  (anomalyTab==='pending'?field('庫位',control('location',['WH','PK',...LINES,'FG'].map(v=>[v,stockLocation(v)]),'全部庫位')):'')+
+  field('門市或收貨對象',control('store',stores.map(name=>[name,name]),'全部收貨對象'))+
+  field('關鍵字',input('keyword',anomalyFilter.keyword,'type="search" id="anomalyKeyword" placeholder="批號、品項或出貨單號"'))+
+  '</div><div id="anomalyRows">'+anomalyRows(rows,now)+'</div>');
+}
+function refreshAnomalyRows() {
+ const now=Date.now();
+ $('anomalyRows').innerHTML=anomalyRows(anomalyRecords(data,now)[anomalyTab],now);
 }
 function inventoryPositions(db,includeZero=false) {
  const rows=[];
@@ -1079,7 +1176,14 @@ document.addEventListener('click',async event=>{
    $('inventoryHistoryTitle')?.focus();
   }
   if('warehouseAlerts' in d) openInventory('','alerts');
-  if('qualityTarget' in d) {qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');}
+  if('qualityTarget' in d) {
+   if(d.anomalyLocation) {warehouseFilters=inventoryFilters(d.anomalyLocation,'alerts');qualityQuery='';}
+   qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');
+  }
+  if('anomalyTab' in d) {
+   anomalyTab=d.anomalyTab;anomalyFilter=anomalyFilters();go('anomalies');
+  }
+  if('refreshAnomalies' in d) {sync();render();}
   if('boardLine' in d) openInventory(d.boardLine);
   if('demoPlan' in d) {
    plan={code:'FG-001',line:'A',qty:'100',only:false};preview=null;go('plan');
@@ -1107,6 +1211,7 @@ document.addEventListener('click',async event=>{
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardPeriod=demonstration?'all':'today';
+   anomalyTab='pending';anomalyFilter=anomalyFilters();
    traceTab='batch';storeQuery='';traceStore='';
    deliveryTarget='';deliveryFilters={store:'',status:'',date:''};
    qualityTarget='';qualityQuery='';warehouseFilters=inventoryFilters();stockHistoryTarget='';
@@ -1189,6 +1294,10 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if('anomalyFilter' in el.dataset) {
+  anomalyFilter[el.name]=el.value;
+  refreshAnomalyRows();
+ }
  if('deliveryFilter' in el.dataset) {
   deliveryFilters[el.name]=el.value;
   sync();$('deliveryRows').innerHTML=deliveryRows();
@@ -1240,6 +1349,7 @@ document.addEventListener('input',e=>{
   setPlan(el.form);showPlanResult();message('');
  }
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
+ if(el.id==='anomalyKeyword') {anomalyFilter.keyword=el.value.trim();refreshAnomalyRows();}
  if(el.id==='qualityQuery') {qualityQuery=el.value.trim();$('qualityRows').innerHTML=qualityRows();}
 });
 document.addEventListener('submit',async event=>{

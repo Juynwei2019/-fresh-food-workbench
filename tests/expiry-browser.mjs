@@ -261,6 +261,50 @@ async function scenario() {
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'庫存管理無水平溢出');
  nav('quality');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'視窗無水平溢出');
+ nav('board');click('#boardResults [data-go="anomalies"]');
+ const anomalyText=()=>$('anomalyRows').textContent;
+ const anomalySelect=(name,value)=>{
+  const control=document.querySelector('[data-anomaly-filter][name="'+name+'"]');
+  control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ const anomalySearch=value=>{
+  const input=$('anomalyKeyword');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+ };
+ check(anomalyText().includes('出貨逾時未確認')&&anomalyText().includes('過期庫存未處置')&&
+  !anomalyText().includes('已確認延遲送達'),'看板進入異常分析預設只列待處理事項');
+ anomalySelect('location','A');anomalySearch('DEMO-SF-EXPIRED');
+ check(anomalyText().includes('A 線')&&anomalyText().includes('10,000 g')&&anomalyText().includes('過期 1 天')&&
+  !anomalyText().includes('松江門市'),'可按庫位與批號找出過期半成品及影響量');
+ anomalySelect('location','');anomalySearch('');
+ const legacyJob=data.jobs.find(job=>job.batch==='DEMO-FG-002'), formerExpiry=legacyJob.expiry;
+ delete legacyJob.expiry;
+ click('[data-refresh-anomalies]');
+ anomalySelect('kind','missing');
+ check(anomalyText().includes('DEMO-FG-002')&&anomalyText().includes('成品缺效期'),'有餘量成品缺效期會列入異常');
+ click('#anomalyRows [data-quality-target]');
+ check(Boolean($('legacyExpiryForm'))&&filters('location').value==='FG','缺效期捷徑開啟成品庫補登');
+ set('legacyExpiryForm','expiry',formerExpiry);await submit('legacyExpiryForm');
+ nav('anomalies');
+ check(!anomalyText().includes('DEMO-FG-002'),'補登效期後從待處理移除');
+ anomalySelect('kind','expired');anomalySearch('DEMO-RM-EXPIRED');
+ const expiredLot=data.lots.find(lot=>lot.batch==='DEMO-RM-EXPIRED');
+ click('#anomalyRows [data-quality-target]');
+ set('disposalForm','qty',String(expiredLot.warehouse/SCALE));set('disposalForm','operator','測試品保');
+ set('disposalForm','reason','逾期演練結案');await submit('disposalForm');
+ nav('anomalies');
+ check(!anomalyText().includes('DEMO-RM-EXPIRED'),'全數處置後不再列為過期異常');
+ anomalySelect('kind','overdue');anomalySearch('');anomalySelect('store','松江門市');
+ click('#anomalyRows [data-board-shipment]');
+ check($('deliveryTitle').textContent.includes('松江門市')&&Boolean($('deliveryForm')),'逾時異常捷徑可開啟指定出貨單的送達確認');
+ set('deliveryForm','signer','松江店員');await submit('deliveryForm');
+ nav('anomalies');
+ check(!anomalyText().includes('松江門市'),'確認送達後從逾時待處理移除');
+ click('[data-anomaly-tab="history"]');
+ check(anomalyText().includes('站前門市')&&anomalyText().includes('松江門市')&&anomalyText().includes('延遲 30 分鐘')&&
+  anomalyText().includes('近 7 天各門市延遲次數'),'歷史列實際延遲與七日門市統計');
+ anomalySelect('store','站前門市');
+ check(anomalyText().includes('DEMO-FG-003')&&!anomalyText().includes('松江門市'),'歷史異常支援門市篩選');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'異常分析無水平溢出');
  click('[data-mode]');
  check(localStorage.getItem(KEY)===before,'範例資料隔離');
  return checks;
