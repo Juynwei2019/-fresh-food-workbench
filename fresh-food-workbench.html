@@ -475,9 +475,9 @@ function render() {
 }
 function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
- return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
+ return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p>'+button('基本資料管理','data-go="masters"','primary')+'</section>'+
  '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+tile('masters','管理供應商、產線及收貨對象','開啟基本資料 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?demoGuide():'');
 }
 function demoGuide() {
@@ -1683,6 +1683,7 @@ document.addEventListener('submit',async event=>{
   message('作業未儲存。'+e.message,true);
  }
 });
+if(globalThis.location?.hash==='#masters') page='masters';
 render();
 </script>
 </html>

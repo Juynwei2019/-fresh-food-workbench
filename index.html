@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>鮮食工廠作業台</title>
+ <script>
+  const workbench = new URL('./fresh-food-workbench.html', location.href);
+  workbench.search = location.search;
+  workbench.hash = location.hash;
+  location.replace(workbench);
+ </script>
+</head>
+<body>
+ <p><a href="./fresh-food-workbench.html">開啟鮮食工廠作業台</a></p>
+ <p><a href="./fresh-food-workbench.html#masters">開啟基本資料管理</a></p>
+</body>
+</html>
