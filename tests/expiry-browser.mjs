@@ -315,7 +315,9 @@ async function scenario() {
   '切換看板檢視保留歷史分頁及門市篩選');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'異常分析無水平溢出');
  click('[data-mode]');click('[data-mode]');
- nav('quality');
+ click('#page [data-go="count"]');
+ check(document.querySelector('nav [data-go="count"][aria-current]')&&$('page').textContent.includes('選擇盤點範圍'),'首頁與導覽提供盤點入口');
+ nav('count');
  rawLookup('demo-rm-expired');
  click('[data-count-start]');
  set('countForm','actual0','199.5');

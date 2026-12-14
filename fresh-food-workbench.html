@@ -33,7 +33,7 @@ const TYPES = ['成品','半成品','原料','包材'];
 const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
  home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
- ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
+ ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], count:['盤點','✓'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byText = (a,b) => String(a).localeCompare(String(b), 'en', {sensitivity:'variant'});
@@ -370,11 +370,11 @@ function render() {
  countRows=[];countPreview=null;
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
  $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
- $('supportNav').innerHTML=nav(['quality','trace','items','jobs']);
+ $('supportNav').innerHTML=nav(['quality','count','trace','items','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,count:qualityView,items:itemsView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
@@ -382,7 +382,7 @@ function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
  '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
  (demonstration?demoGuide():'');
 }
 function demoGuide() {
@@ -728,7 +728,7 @@ function filteredPositions() {
 }
 function qualityRows() {
  const rows=filteredPositions(),today=taiDate();
- return (rows.length?button('開始盤點','data-count-start','primary'):'')+'<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
+ return (rows.length?button('開始盤點','data-count-start','primary'):panel(inventoryPositions(data,true).length?'沒有符合條件的庫存，請調整篩選或選擇「包含零餘量」。':'尚無批次可盤點，請先登錄收貨或開啟完整範例。'+button('原料收貨','data-go="receive"')))+'<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
  table(['品項與批號','品項類別','庫位','效期','狀態','帳面量','可用量','作業'],rows.map(r=>{
   const trace=openTrace(r.location==='FG'||r.source?'fg':'rm',r.batch,r.code,r.key);
   const action=r.balance>0&&(!r.expiry||r.expiry<today)?button(!r.expiry?'補登效期':'登錄處置','data-quality-target="'+esc(positionId(r))+'"'):'';
@@ -754,7 +754,7 @@ function qualityView() {
    field('處置量（'+esc(item(data,row.code).unit)+'）',input('qty','','inputmode="decimal"'))+
    field('處置人',input('operator'))+field('原因',input('reason')),'儲存處置'):
   form('legacyExpiryForm',field('效期',input('expiry','','type="date"')),'儲存效期')):'';
- return panel(quick)+(history?inventoryHistory(history):'')+(row?panel('<h2>'+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+editor):'')+
+ return (page==='count'?panel('<h2>選擇盤點範圍</h2><p>先篩選庫位或批號，再按「開始盤點」。可在下方查閱盤點紀錄。</p>'):panel(quick))+(history?inventoryHistory(history):'')+(row?panel('<h2>'+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+editor):'')+
  panel('<div class="fields">'+field('品項類別',select('type',options([['','全部類別'],...TYPES.map(v=>[v,v])],warehouseFilters.type),'data-warehouse-filter'))+
  field('庫位',select('location',options([['','全部庫位'],['materials','原料庫／包材庫'],['lines','全部產線'],...['WH','PK',...LINES,'FG'].map(v=>[v,stockLocation(v)])],warehouseFilters.location),'data-warehouse-filter'))+
  field('效期狀態',select('status',options([['','全部狀態'],['alerts','所有效期提醒'],...['待補登效期','已過期未處置','已過期（無餘量）','即將到期','有效'].map(v=>[v,v])],warehouseFilters.status),'data-warehouse-filter'))+
@@ -1252,7 +1252,8 @@ document.addEventListener('click',async event=>{
    const id=await commit(db=>postCount(db,draft));
    countPreview=null;go('quality');message('盤點已過帳 · '+id+' · '+draft.lines.length+' 筆');return;
   }
-  if(d.go==='quality') openInventory();
+  if(d.go==='count') {warehouseFilters=inventoryFilters();qualityQuery=qualityTarget=stockHistoryTarget='';go('count');}
+  else if(d.go==='quality') openInventory();
   else if('go' in d) go(d.go);
   if('inventoryPreset' in d) {
    const [, ,location,status]=INVENTORY_PRESETS.find(([id])=>id===d.inventoryPreset);
