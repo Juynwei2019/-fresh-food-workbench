@@ -314,6 +314,24 @@ async function scenario() {
   document.querySelector('[data-anomaly-filter][name="store"]').value==='站前門市',
   '切換看板檢視保留歷史分頁及門市篩選');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'異常分析無水平溢出');
+ click('[data-mode]');click('[data-mode]');
+ nav('quality');
+ rawLookup('demo-rm-expired');
+ click('[data-count-start]');
+ set('countForm','actual0','199.5');
+ set('countForm','operator','陳員');
+ await submit('countForm');
+ check($('message').textContent.includes('差異原因')&&$('diff0').textContent.includes('盤虧 0.5'),'盤點差異及原因驗證');
+ set('countForm','reason','複盤');
+ await submit('countForm');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'盤點預覽無水平溢出');
+ set('countForm','actual0','201');
+ check(!document.querySelector('[data-count-post]'),'更改數量後須重新預覽');
+ await submit('countForm');
+ click('[data-count-post]');await wait();
+ check($('message').textContent.includes('CNT-')&&warehouseRows()[0].cells[5].textContent==='201 g'&&warehouseRows()[0].cells[6].textContent==='0 g','過期盤盈仍不可用');
+ click('#qualityRows [data-inventory-history]');
+ check($('page').textContent.includes('盤點 · 陳員'),'庫存異動包含盤點');
  click('[data-mode]');
  check(localStorage.getItem(KEY)===before,'範例資料隔離');
  return checks;

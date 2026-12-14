@@ -217,3 +217,28 @@ test('逾時未確認與已確認延遲分開，無預計時間的舊單不納�
  assert.equal(run("anomalyRecords(db,clock).pending.some(r=>r.ref===overdue.id)"), false);
  assert.equal(run("anomalyRecords(db,clock).history.some(r=>r.ref===overdue.id)"), true);
 });
+
+test('盤點跨庫位過帳，盤空與盤盈保留原始完工數量',()=>{
+ run(`{
+  const db=seed(clock),rows=inventoryPositions(db);
+  const fg=rows.find(r=>r.location==='FG'), original=fg.qty;
+  const lines=rows.map(r=>({...r,actual:r===fg?r.balance+1:0}));
+  assert(postCount(db,{operator:'甲',reason:'複盤',lines},clock)==='CNT-20261209-001');
+  const after=inventoryPositions(db,true);
+  assert(lines.every(l=>after.find(r=>positionId(r)===positionId(l)).balance===l.actual));
+  assert(findJob(db,fg.batch).qty===original);
+  assert(countValue(rows.find(r=>r.scale===SCALE),'0.0001')===1);
+ }`);
+});
+test('盤點拒絕過時帳面量、缺原因及成品小數',()=>{
+ run(`{
+  const db=seed(clock),[a,b]=inventoryPositions(db);
+  const before=JSON.stringify(db);
+  const draft={operator:'乙',reason:'短少',lines:[{...a,actual:0},{...b,balance:0,actual:0}]};
+  let errors=0;
+  try {postCount(db,draft)} catch(e){if(e.message.includes('已變動')) errors++}
+  try {postCount(db,{...draft,reason:'',lines:draft.lines.slice(0,1)})} catch(e){if(e.message.includes('差異原因')) errors++}
+  try {countValue({scale:1},'1.5')} catch(e){errors++}
+  assert(errors===3&&before===JSON.stringify(db));
+ }`);
+});

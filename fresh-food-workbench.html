@@ -65,8 +65,11 @@ const ordered = (a,b) => a.expiry.localeCompare(b.expiry) || byText(a.batch,b.ba
 const lineQty = (lot,line) => lot.lines[line] || 0;
 const usable = (lot,today=taiDate()) => lot.expiry >= today;
 const shipped = (db,job) => db.shipments.filter(s=>s.batch===job.batch).reduce((n,s)=>n+s.qty,0);
-const finishedBalance = (db,job) => job.qty-shipped(db,job)-(db.disposals||[])
- .filter(r=>r.location==='FG'&&r.key===job.batch).reduce((n,r)=>n+r.qty,0);
+const finishedBalance = (db,job) => (db.counts||[]).reduce((balance,c)=>{
+ const line=c.lines.find(r=>r.location==='FG'&&r.key===job.batch);
+ return balance+(line?.delta||0);
+},job.qty-shipped(db,job)-(db.disposals||[])
+ .filter(r=>r.location==='FG'&&r.key===job.batch).reduce((n,r)=>n+r.qty,0));
 const available = (db,job,today=taiDate()) => item(db,job.code)?.type==='成品'&&usable(job,today)?finishedBalance(db,job):0;
 const shiftDate = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value))&&shiftDate(value,0)===value;
@@ -335,6 +338,7 @@ function sync() {
 function message(text, error=false, actions='') {
  const el=$('message');
  if(!el) return;
+ if(error&&$('countForm')) window.scrollTo(0,0);
  el.className='message'+(error?' error':'');
  el.setAttribute('role',error?'alert':'status');
  el.innerHTML=esc(text)+(actions?'<div>'+actions+'</div>':'');
@@ -363,6 +367,7 @@ const metrics=(rows)=>'<div class="metrics">'+rows.map(([title,value])=>'<div>'+
 const lotName=l=>l.vendor?l.batch+' · '+l.vendor:l.batch;
 const qtyText=(code,qty)=>esc(amount(data,code,qty));
 function render() {
+ countRows=[];countPreview=null;
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
  $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
  $('supportNav').innerHTML=nav(['quality','trace','items','jobs']);
@@ -645,13 +650,73 @@ function inventoryHistory(row) {
    for(const pick of job.picks.filter(p=>p.key===row.key)) addMove(job.time,'完工扣料',-pick.qty,job.batch);
   }
  }
+ for(const c of data.counts||[]) {
+  const r=c.lines.find(l=>positionId(l)===positionId(row));
+  if(r) addMove(c.time,'盤點 · '+c.operator,r.delta,c.id);
+ }
  for(const r of data.disposals.filter(r=>r.key===row.key&&r.location===row.location)) addMove(r.time,r.action,-r.qty,r.id);
  return panel('<div class="row spread"><h2 id="inventoryHistoryTitle" tabindex="-1">庫存異動 · '+esc(row.batch)+' · '+stockLocation(row.location)+'</h2>'+
   button('收合異動','data-inventory-history=""')+'</div>'+
   table(['時間','作業','單號或批號','異動量'],movements.sort((a,b)=>b.time-a.time).map(r=>
    [esc(stamp(r.time)),esc(r.kind),esc(r.ref||dash),(r.qty>0?'+':'')+qtyText(row.code,r.qty/row.scale)])));
 }
-function qualityRows() {
+function countSheet(rows) {
+ const lines=rows.map((r,i)=>[
+  esc(label(data,r.code))+'<br>'+esc(lotName(r)),stockLocation(r.location),esc(r.expiry||dash),
+  qtyText(r.code,r.balance/r.scale),
+  input('actual'+i,'','inputmode="decimal" data-count="'+i+'" aria-label="'+esc(stockLocation(r.location)+' '+lotName(r)+' 實盤量')+'" placeholder="'+esc(item(data,r.code).unit)+'"'),
+  '<strong id="diff'+i+'">未盤</strong>'
+ ]);
+ return '<h1>庫存盤點</h1><div id="message" class="message" aria-live="polite"></div>'+
+ panel('<form id="countForm" novalidate><div class="row spread"><h2>盤點明細 · '+rows.length+' 筆</h2>'+button('返回庫存管理','data-count-back')+'</div>'+
+ '<p>空白表示未盤，實際無庫存請填 0。盤點不會變更批號或效期。</p>'+
+ table(['品項／批號與供應商','庫位','效期','帳面量','實盤量','差異'],lines)+
+ '<div class="fields">'+field('盤點人',input('operator'))+field('差異原因（有差異時必填）',input('reason'))+'</div>'+
+ submit('預覽盤點結果')+'<div id="countReview" aria-live="polite"></div></form>');
+}
+function countValue(row,value) {
+ if(row.scale===1) {
+  assert(/^\d+$/.test(value),'成品實盤量須為非負整數。');
+  return add(0,Number(value));
+ }
+ if(/^0+(\.0{1,4})?$/.test(value)) return 0;
+ assert(/^\d+(\.\d{1,4})?$/.test(value),'實盤量須為非負數，最多四位小數。');
+ return units(value);
+}
+function countDelta(row,delta) {
+ return delta===0?'相符':(delta>0?'盤盈 ':'盤虧 ')+qtyText(row.code,Math.abs(delta)/row.scale);
+}
+function countDetails(lines) {
+ return table(['品項與批號','庫位','帳面量','實盤量','差異'],lines.map(r=>[
+  esc(label(data,r.code))+'<br>'+esc(lotName(r)),stockLocation(r.location),
+  qtyText(r.code,r.balance/r.scale),qtyText(r.code,r.actual/r.scale),countDelta(r,r.delta)
+ ]));
+}
+function postCount(db,{operator,reason,lines},time=Date.now()) {
+ assert(operator.trim()&&lines.length,'請填寫盤點人及至少一筆實盤量。');
+ const current=new Map(inventoryPositions(db,true).map(r=>[positionId(r),r]));
+ const checked=lines.map(entry=>{
+  const id=positionId(entry),row=current.get(id);
+  current.delete(id);
+  assert(row&&row.balance===entry.balance&&row.scale===entry.scale,stockLocation(entry.location)+' '+lotName(entry)+' 帳面量已變動或重複，請返回庫存管理重新盤點。');
+  const actual=add(0,entry.actual),delta=actual-row.balance;
+  assert(!delta||reason.trim(),'有盤盈或盤虧，請填寫差異原因。');
+  const {location,key,batch,code,vendor,balance,scale}=row;
+  return {location,key,batch,code,vendor,balance,scale,actual,delta};
+ });
+ const counts=db.counts??=[];
+ const id=sequence(counts,'id','CNT-'+taiDate(time).replaceAll('-',''));
+ for(const r of checked) {
+  if(r.location==='FG') continue;
+  const lot=db.lots.find(l=>l.key===r.key);
+  if(['WH','PK'].includes(r.location)) lot.warehouse=r.actual;
+  else lot.lines[r.location]=r.actual;
+ }
+ counts.push({id,time,operator,reason,lines:checked});
+ return id;
+}
+let countRows=[],countPreview=null;
+function filteredPositions() {
  const today=taiDate(), limit=shiftDate(today,7), query=fold(qualityQuery);
  const rows=inventoryPositions(data,warehouseFilters.balance==='all').map(row=>({...row,type:item(data,row.code).type,status:warehouseStatus(row,today,limit)}))
   .filter(row=>(!warehouseFilters.type||row.type===warehouseFilters.type)&&
@@ -659,7 +724,11 @@ function qualityRows() {
    (!warehouseFilters.status||(warehouseFilters.status==='alerts'?row.balance>0&&row.status!=='有效':row.status===warehouseFilters.status))&&
    fold([label(data,row.code),row.type,row.batch,row.vendor,stockLocation(row.location)].join(' ')).includes(query))
   .sort((a,b)=>(a.expiry||'').localeCompare(b.expiry||'')||byText(a.batch,b.batch));
- return '<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
+ return rows;
+}
+function qualityRows() {
+ const rows=filteredPositions(),today=taiDate();
+ return (rows.length?button('開始盤點','data-count-start','primary'):'')+'<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
  table(['品項與批號','品項類別','庫位','效期','狀態','帳面量','可用量','作業'],rows.map(r=>{
   const trace=openTrace(r.location==='FG'||r.source?'fg':'rm',r.batch,r.code,r.key);
   const action=r.balance>0&&(!r.expiry||r.expiry<today)?button(!r.expiry?'補登效期':'登錄處置','data-quality-target="'+esc(positionId(r))+'"'):'';
@@ -692,6 +761,8 @@ function qualityView() {
  field('庫存餘量',select('balance',options([['','有餘量'],['all','包含零餘量']],warehouseFilters.balance),'data-warehouse-filter'))+
  field('搜尋品項、批號、供應商或庫位',input('query',qualityQuery,'type="search" id="qualityQuery"'))+'</div>'+
  '<div id="qualityRows">'+qualityRows()+'</div>')+
+ details('盤點紀錄 · '+(data.counts||[]).length,[...(data.counts||[])].reverse().map(c=>
+  details(c.id+' · '+stamp(c.time)+' · '+c.operator+' · '+c.lines.length+' 筆','<p>差異原因：'+esc(c.reason||dash)+'</p>'+countDetails(c.lines))).join('')||'<p>尚無盤點紀錄。</p>')+
  details('處置紀錄',table(['處置單號','時間','批號','庫位','方式','數量','處置人','原因'],[...data.disposals].reverse().map(r=>
   [esc(r.id),esc(stamp(r.time)),esc(r.batch),stockLocation(r.location),esc(r.action),qtyText(r.code,r.qty/r.scale),esc(r.operator),esc(r.reason)])),true);
 }
@@ -1171,6 +1242,16 @@ document.addEventListener('click',async event=>{
  if(!el || busy) return;
  const d=el.dataset;
  try {
+  if('countStart' in d) {
+   countRows=filteredPositions();countPreview=null;
+   $('page').innerHTML=countSheet(countRows);window.scrollTo(0,0);return;
+  }
+  if('countBack' in d) {go('quality');return;}
+  if('countPost' in d&&countPreview) {
+   const draft=countPreview;
+   const id=await commit(db=>postCount(db,draft));
+   countPreview=null;go('quality');message('盤點已過帳 · '+id+' · '+draft.lines.length+' 筆');return;
+  }
   if(d.go==='quality') openInventory();
   else if('go' in d) go(d.go);
   if('inventoryPreset' in d) {
@@ -1348,6 +1429,14 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
+ if(el.form?.id==='countForm') {
+  countPreview=null;$('countReview').innerHTML='';
+  if('count' in el.dataset) {
+   const i=el.dataset.count,row=countRows[i],value=el.value.trim();
+   try { $('diff'+i).innerHTML=value?countDelta(row,countValue(row,value)-row.balance):'未盤'; }
+   catch(e) { $('diff'+i).textContent=e.message; }
+  }
+ }
  if(el.dataset.lotFilter) {
   const kind=el.dataset.lotFilter;
   $(kind+'Lookup').innerHTML=lotLookupRows(kind,el.value);
@@ -1368,6 +1457,24 @@ document.addEventListener('submit',async event=>{
  const val=name=>String(f.get(name)??'').trim();
  try {
   switch(form.id) {
+   case 'countForm': {
+    countPreview=null;$('countReview').innerHTML='';
+    const operator=val('operator'),reason=val('reason'),lines=[];
+    countRows.forEach((r,i)=>{
+     const value=val('actual'+i);
+     if(!value) return;
+     const actual=countValue(r,value);
+     lines.push({...r,actual,delta:actual-r.balance});
+    });
+    assert(operator&&lines.length,'請填寫盤點人及至少一筆實盤量。');
+    const changes=lines.filter(r=>r.delta);
+    assert(!changes.length||reason,'有盤盈或盤虧，請填寫差異原因。');
+    countPreview={operator,reason,lines};
+    $('message').textContent='';
+    $('countReview').innerHTML='<h2>確認盤點 · '+esc(operator)+'</h2><p>已盤 '+lines.length+' 筆，未盤 '+(countRows.length-lines.length)+' 筆，差異 '+changes.length+' 筆。</p>'+
+     countDetails(lines)+button('確認盤點並過帳','data-count-post','primary');
+    $('countReview').scrollIntoView();break;
+   }
    case 'disposalForm': {
     const id=await commit(db=>dispose(db,qualityTarget,{action:val('action'),qty:val('qty'),operator:val('operator'),reason:val('reason')}));
     qualityTarget='';render();message('處置已儲存 · '+id);break;
