@@ -26,7 +26,7 @@ async function scenario() {
  const set=(form,name,value)=>{
   const element=$(form).elements[name];
   element.value=value;
-  element.dispatchEvent(new Event(element.tagName==='SELECT'?'change':'input',{bubbles:true}));
+  element.dispatchEvent(new Event(element.tagName==='SELECT'||['date','datetime-local'].includes(element.type)?'change':'input',{bubbles:true}));
   if(element.tagName==='SELECT') element.dispatchEvent(new Event('input',{bubbles:true}));
  };
  const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
@@ -410,6 +410,48 @@ async function scenario() {
 
  click('[data-mode]');
  check(localStorage.getItem(KEY)===before,'範例資料隔離');
+ click('[data-mode]');
+ const addRule=(title,start,end,grace,travel)=>{
+  click('[data-add-arrival-rule]');
+  const row=document.querySelector('#masterArrivalRules [data-arrival-rule]:last-child');
+  for(const [key,value] of Object.entries({windowLabel:title,windowStart:start,windowEnd:end,windowGrace:grace,windowTravel:travel})) {
+   const field=row.querySelector('[name="'+key+'"]');if(field) field.value=value;
+  }
+  for(const day of row.querySelectorAll('[name="windowDay"]')) day.checked=true;
+ };
+ const scheduledSupplier=masterByName(data.suppliers,'台灣良米');
+ nav('masters');click('[data-master-edit="'+scheduledSupplier.id+'"]');
+ addRule('夜間到貨','23:30','00:15','10');
+ addRule('白天到貨','10:00','11:00','0');
+ check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'時段主檔編輯無水平溢出');
+ await submit('masterForm');
+ check(data.suppliers.find(r=>r.id===scheduledSupplier.id).arrivalRules.length===2,'同一供應商可儲存兩個到貨時段');
+ nav('receive');
+ set('receiveForm','supplier',scheduledSupplier.id);
+ const yesterday=shiftDate(taiDate(),-2);
+ set('receiveForm','arrivalDate',yesterday);
+ const slot=[...$('receiveForm').elements.arrivalSlot.options].find(option=>option.textContent.includes('夜間到貨'));
+ set('receiveForm','arrivalSlot',slot.value);
+ set('receiveForm','actualArrival',shiftDate(yesterday,1)+'T00:26');
+ set('receiveForm','code','RM-001');set('receiveForm','batch','UI-WINDOW-RM');
+ set('receiveForm','expiry',taiDate());set('receiveForm','qty','1');
+ await submit('receiveForm');
+ check($('receiptsLookup').textContent.includes('夜間到貨')&&$('receiptsLookup').textContent.includes('延遲到貨'),'跨午夜收貨依次日時段與寬限判定延遲');
+ const customer=masterByName(data.customers,'中山門市');
+ nav('masters');click('[data-master-kind="customers"]');click('[data-master-edit="'+customer.id+'"]');
+ addRule('早配送達','10:00','11:00','15','60');await submit('masterForm');
+ nav('ship');$('shipChoose').value='DEMO-FG-002';
+ $('shipChoose').dispatchEvent(new Event('change',{bubbles:true}));
+ set('shipForm','store',customer.id);
+ const nextDay=shiftDate(taiDate(),1);
+ set('shipForm','arrivalDate',nextDay);
+ click('[data-use-arrival-eta]');
+ check($('shipForm').elements.eta.value===nextDay+'T10:00','出貨依收貨時段與預估車程提供建議送達');
+ set('shipForm','qty','1');await submit('shipForm');
+ const timedShipment=data.shipments.at(-1);
+ check(timedShipment.arrivalWindow.label==='早配送達'&&$('shipHistory').textContent.includes('早配送達'),'出貨明細可查約定到貨時段');
+ click('[data-mode]');
+ check(localStorage.getItem(KEY)===before,'第三階段範例資料隔離');
  try {
   const legacy=seed();
   delete legacy.suppliers;delete legacy.productionLines;delete legacy.customers;

@@ -337,3 +337,54 @@ test('主檔選項過時或舊批次歸屬不明時拒絕過帳',()=>{
   assert(JSON.stringify(db)===before);
  }`);
 });
+
+test('到貨規則依開始日套用，跨午夜及寬限以台灣時間判定',()=>{
+ run(`{
+  const rules=normalizeArrivalRules([{label:'夜配',days:[3],start:'23:30',end:'00:15',grace:'10',travel:'30'}],'customers');
+  const master={arrivalRules:rules},date='2026-12-09',slot=JSON.stringify(rules[0]);
+  const window=chooseArrivalWindow(master,date,slot);
+  assert(arrivalRulesOn(master,'2026-12-10').length===0);
+  assert(taiMinute(window.end)==='2026-12-10T00:15');
+  assert(taiMinute(windowDeadline(window))==='2026-12-10T00:25');
+  assert(arrivalStatus(window,window.start-60000,'到貨')==='提前到貨');
+  assert(arrivalStatus(window,windowDeadline(window)+59000,'到貨')==='準時到貨');
+  assert(arrivalStatus(window,windowDeadline(window)+60000,'到貨')==='延遲到貨');
+  assert(suggestedArrival(window,window.start-1800000)===window.start);
+  let rejected=0;
+  for(const rule of [{...rules[0],days:[]},{...rules[0],end:'23:30'},{...rules[0],grace:'1.5'}]) {
+   try {normalizeArrivalRules([rule],'customers')} catch(e) {rejected++}
+  }
+  try {chooseArrivalWindow(master,'2026-12-10',slot)} catch(e) {rejected++}
+  assert(rejected===4);
+ }`);
+});
+
+test('新單據保留時段快照，舊單仍依 ETA，過期時段表單不寫入',()=>{
+ run(`{
+  const db=seed(clock),date='2026-12-09',now=parseTaipeiTime('2026-12-09T15:00','測試時間');
+  const customer=masterByName(db.customers,STORES[0]);
+  const supplier=masterByName(db.suppliers,SUPPLIERS[0]);
+  const rule={label:'午間',days:[3],start:'15:00',end:'15:30',grace:'10',travel:'15'};
+  customer.arrivalRules=normalizeArrivalRules([rule],'customers');
+  supplier.arrivalRules=normalizeArrivalRules([rule],'suppliers');
+  const r=receipt(db,{code:'RM-001',supplierId:supplier.id,batch:'ARRIVAL-TEST',expiry:date,qty:SCALE,
+   arrivalDate:date,arrivalSlot:JSON.stringify(supplier.arrivalRules[0]),actualArrival:'2026-12-09T14:58'},now);
+  assert(arrivalStatus(r.arrivalWindow,r.arrivedAt,'到貨')==='提前到貨');
+  const job=db.jobs.find(j=>available(db,j,date)>0);
+  const time=parseTaipeiTime('2026-12-09T23:59','測試時間');
+  const scheduled={departure:'',eta:'2026-12-10T00:20',arrivalDate:date,arrivalSlot:JSON.stringify(customer.arrivalRules[0])};
+  customer.arrivalRules=normalizeArrivalRules([{...rule,start:'23:45',end:'00:30'}],'customers');
+  const before=JSON.stringify(db);
+  let rejected=false;
+  try {ship(db,job.batch,'',1,time,scheduled,customer.id)} catch(e) {rejected=e.message.includes('時段')}
+  assert(rejected&&JSON.stringify(db)===before);
+  scheduled.arrivalSlot=JSON.stringify(customer.arrivalRules[0]);
+  const shipment=ship(db,job.batch,'',1,time,scheduled,customer.id);
+  assert(deliveryStatus(shipment,windowDeadline(shipment.arrivalWindow)+60000)==='逾時未確認');
+  const arrival=parseTaipeiTime('2026-12-10T00:40','測試時間');
+  customer.arrivalRules=[];
+  confirmDelivery(db,shipment.id,{arrived:taiMinute(arrival),signer:'測試員',note:''},arrival);
+  assert(deliveryStatus(shipment)==='準時送達'&&shipment.eta<shipment.delivery.time);
+  assert(deliveryStatus({eta:1,delivery:{time:2}})==='延遲送達');
+ }`);
+});
