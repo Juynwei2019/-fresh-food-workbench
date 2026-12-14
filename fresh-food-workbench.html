@@ -32,7 +32,7 @@ const STORES = ['中山門市','松江門市','站前門市'];
 const TYPES = ['成品','半成品','原料','包材'];
 const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
- home:['作業首頁','⌂'], board:['營運看板','▦'], anomalies:['異常分析','!'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
+ home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
  ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -301,7 +301,7 @@ let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', traceCode='', traceSelection=null;
 let deliveryTarget='', deliveryFilters={store:'',status:'',date:''};
 let traceTab='batch', storeQuery='', traceStore='';
-let boardPeriod='today', qualityQuery='', qualityTarget='';
+let boardSection='overview', boardPeriod='today', qualityQuery='', qualityTarget='';
 const anomalyFilters=()=>({kind:'',location:'',store:'',keyword:''});
 let anomalyTab='pending', anomalyFilter=anomalyFilters();
 const inventoryFilters=(location='',status='')=>({type:'',location,status,balance:''});
@@ -364,12 +364,12 @@ const lotName=l=>l.vendor?l.batch+' · '+l.vendor:l.batch;
 const qtyText=(code,qty)=>esc(amount(data,code,qty));
 function render() {
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
- $('mainNav').innerHTML=nav(['home','board','anomalies','receive','issue','plan','ship']);
+ $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
  $('supportNav').innerHTML=nav(['quality','trace','items','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,board:boardView,anomalies:anomalyView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,items:itemsView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
@@ -384,7 +384,7 @@ function demoGuide() {
  return '<section class="section">'+panel('<h2>範例演練</h2>'+
   '<p class="muted">先在看板查看七日作業與待辦，再依需要演練補料、效期處置或送達追溯。</p>'+
   '<div class="row">'+
-  button('七日看板與待辦','data-go="board"')+
+  button('七日看板與待辦','data-board-section="overview"')+
   button('試算 100 盒的用料','data-demo-plan')+
   button('查過期庫存','data-inventory-preset="alerts"')+
   button('查成品來源 DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+
@@ -394,6 +394,12 @@ function demoGuide() {
   '</div>')+'</section>';
 }
 function boardView() {
+ const tabs='<div class="row board-toolbar" aria-label="看板檢視">'+
+  [['overview','營運總覽'],['anomalies','異常分析']].map(([key,title])=>
+   button(title,'data-board-section="'+key+'" aria-pressed="'+(boardSection===key)+'"',boardSection===key?'primary':'')).join('')+'</div>';
+ return tabs+(boardSection==='anomalies'?'<div id="boardAnomalies">'+anomalyView()+'</div>':boardOverview());
+}
+function boardOverview() {
  return '<div class="row spread board-toolbar">'+
  field('統計期間',select('period',options([['today','今天'],['week','近 7 天'],['all','全部紀錄']],boardPeriod),'id="boardPeriod"'))+
  button('重新整理','data-refresh-board')+'</div><div id="boardResults">'+boardResults()+'</div>';
@@ -413,7 +419,7 @@ function boardActions(pending,positions,now) {
   ['庫存效期提醒',num(expiryAlerts)+' 批','已過期或缺效期 '+num(hold)+' 批','查看倉庫效期提醒','data-warehouse-alerts']
  ];
  return '<section class="board-actions"><div class="row spread"><h2>目前待辦</h2>'+
-  button('開啟異常分析','data-go="anomalies"')+'</div><div class="board-stats">'+cards.map(([title,count,note,action,attrs,urgent])=>
+  button('開啟異常分析','data-board-section="anomalies"')+'</div><div class="board-stats">'+cards.map(([title,count,note,action,attrs,urgent])=>
   '<section class="panel board-stat'+(urgent?' has-overdue':'')+'"><h2>'+title+'</h2><strong>'+esc(count)+'</strong><small>'+esc(note)+'</small>'+
   button(action,attrs)+'</section>').join('')+'</div></section>'+
  panel('<h2>優先追蹤送達</h2>'+ (deliveries.length?
@@ -557,7 +563,7 @@ function anomalyRows(rows,now) {
 function anomalyView() {
  const now=Date.now(), groups=anomalyRecords(data,now), rows=groups[anomalyTab];
  const kinds=anomalyTab==='pending'?['expired','missing','overdue']:['late'];
- const stores=[...new Set(rows.map(row=>row.to).filter(Boolean))].sort(byText);
+ const stores=[...new Set([...rows.map(row=>row.to),anomalyFilter.store].filter(Boolean))].sort(byText);
  const control=(name,choices,placeholder)=>select(name,options([['',placeholder],...choices],anomalyFilter[name]),'data-anomaly-filter');
  return panel('<div class="row spread"><div class="row" aria-label="異常範圍">'+
   [['pending','待處理'],['history','歷史異常']].map(([tab,label])=>button(label+' · '+num(groups[tab].length),
@@ -1180,10 +1186,11 @@ document.addEventListener('click',async event=>{
    if(d.anomalyLocation) {warehouseFilters=inventoryFilters(d.anomalyLocation,'alerts');qualityQuery='';}
    qualityTarget=d.qualityTarget;stockHistoryTarget='';go('quality');
   }
+  if('boardSection' in d) {boardSection=d.boardSection;go('board');}
   if('anomalyTab' in d) {
-   anomalyTab=d.anomalyTab;anomalyFilter=anomalyFilters();go('anomalies');
+   anomalyTab=d.anomalyTab;anomalyFilter=anomalyFilters();go('board');
   }
-  if('refreshAnomalies' in d) {sync();render();}
+  if('refreshAnomalies' in d) refreshBoard();
   if('boardLine' in d) openInventory(d.boardLine);
   if('demoPlan' in d) {
    plan={code:'FG-001',line:'A',qty:'100',only:false};preview=null;go('plan');
@@ -1210,7 +1217,7 @@ document.addEventListener('click',async event=>{
    else demonstration=false;
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
-   boardPeriod=demonstration?'all':'today';
+   boardSection='overview';boardPeriod=demonstration?'all':'today';
    anomalyTab='pending';anomalyFilter=anomalyFilters();
    traceTab='batch';storeQuery='';traceStore='';
    deliveryTarget='';deliveryFilters={store:'',status:'',date:''};
@@ -1286,7 +1293,8 @@ document.addEventListener('click',async event=>{
 });
 function refreshBoard() {
  sync();
- $('boardResults').innerHTML=boardResults();
+ if(boardSection==='anomalies') $('boardAnomalies').innerHTML=anomalyView();
+ else $('boardResults').innerHTML=boardResults();
  message(normalError?'無法讀取一般模式資料。'+normalError:'',Boolean(normalError));
 }
 window.addEventListener('storage',e=>{
