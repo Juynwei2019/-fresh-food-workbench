@@ -6,6 +6,7 @@ import test from 'node:test';
 const html = readFileSync(new URL('../fresh-food-workbench.html', import.meta.url), 'utf8');
 const source = html.split('<script>')[1].split('</script>')[0];
 const context = vm.createContext({
+ structuredClone,
  document: { addEventListener() {} },
  window: { addEventListener() {} },
  localStorage: { getItem: () => null },
@@ -277,5 +278,62 @@ test('主檔轉換可重複執行並保留單據與庫存，停用限制涵蓋�
   blocked=false;
   try {issue(db,lot.key,'A',SCALE,clock)} catch(e) {blocked=e.message.includes('已停用')}
   assert(blocked);
+ }`);
+});
+
+test('第二階段轉換為舊單據回填主檔代碼，保留原始資料且可重複執行',()=>{
+ run(`{
+  const db=seed(clock);
+  delete db.suppliers;delete db.productionLines;delete db.customers;
+  for(const lot of db.lots) delete lot.supplierId;
+  for(const row of db.receipts) {delete row.supplierId;delete row.vendor;}
+  for(const row of db.shipments) delete row.customerId;
+  for(const row of [...db.jobs,...db.issues]) delete row.lineName;
+  db.shipments[0].to='歷史門市';
+  findLot(db,'DEMO-RM-001').lines.X1=SCALE;
+  const historical=structuredClone([db.lots,db.receipts,db.issues,db.jobs,db.shipments]);
+  migrateMasters(db);
+  const lot=findLot(db,'DEMO-RM-001');
+  assert(inventoryPositions(db).some(r=>r.key===lot.key&&r.location==='X1'&&r.balance===SCALE));
+  assert(lot.supplierId===masterByName(db.suppliers,lot.vendor).id);
+  assert(db.receipts.find(r=>r.key===lot.key).supplierId===lot.supplierId);
+  assert(db.shipments[0].customerId===masterByName(db.customers,'歷史門市').id);
+  const snapshot=JSON.stringify(db);
+  migrateMasters(db);
+  assert(JSON.stringify(db)===snapshot);
+  const result=structuredClone([db.lots,db.receipts,db.issues,db.jobs,db.shipments]);
+  for(const group of result) for(const row of group) {delete row.supplierId;delete row.customerId;}
+  assert(JSON.stringify(result)===JSON.stringify(historical));
+ }`);
+});
+
+test('主檔選項過時或舊批次歸屬不明時拒絕過帳',()=>{
+ run(`{
+  const db=seed(clock),lot=findLot(db,'DEMO-RM-001');
+  const supplier=masterByName(db.suppliers,lot.vendor);
+  const availableJob=db.jobs.find(job=>available(db,job,today)>0);
+  const customer=masterByName(db.customers,STORES[0]);
+  customer.active=false;
+  const line=db.productionLines.find(line=>line.id==='A');
+  const args=argsFor('SF-RICE','A',1);
+  const calc=calculate(db,args,today);
+  line.active=false;
+  const receiptEntry={code:lot.code,batch:lot.batch,qty:SCALE,expiry:lot.expiry,supplierId:supplier.id};
+  const duplicated={...lot,key:lotKey(lot.code,lot.batch,'供應商舊名'),vendor:'供應商舊名',lines:{}};
+  db.lots.push(duplicated);
+  const before=JSON.stringify(db);
+  const rejections=[
+   [()=>receipt(db,receiptEntry,clock),'多筆舊庫存'],
+   [()=>receipt(db,{...receiptEntry,supplierId:'SUP-GONE'},clock),'有效的供應商'],
+   [()=>issue(db,lot.key,'A',SCALE,clock),'已停用'],
+   [()=>finish(db,args,calc,clock),'已停用'],
+   [()=>ship(db,availableJob.batch,'',1,clock,undefined,customer.id),'已停用']
+  ];
+  for(const [action,hint] of rejections) {
+   let error='';
+   try {action()} catch(e) {error=e.message;}
+   assert(error.includes(hint));
+  }
+  assert(JSON.stringify(db)===before);
  }`);
 });

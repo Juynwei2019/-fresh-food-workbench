@@ -66,7 +66,7 @@ async function scenario() {
  check(filters('location').value==='materials'&&warehouseRows().every(row=>['原料庫','包材庫'].includes(row.cells[2].textContent)),
   '收貨捷徑預選原料庫與包材庫');
  nav('receive');
- set('receiveForm','code','PK-001');set('receiveForm','supplier','日和食品');
+ set('receiveForm','code','PK-001');set('receiveForm','supplier',masterByName(data.suppliers,'日和食品').id);
  set('receiveForm','batch','UI-PK-001');set('receiveForm','expiry',taiDate());set('receiveForm','qty','25');
  await submit('receiveForm');
  check($('message').textContent.includes('RCV-')&&$('receiptsLookup').textContent.includes('UI-PK-001'),'同一收貨頁可登錄包材並顯示收貨單');
@@ -228,7 +228,7 @@ async function scenario() {
  click('[data-preview]');click('[data-finish]');await wait();
  check($('message').textContent.includes('完工已儲存'),'成品扣半成品後完工成功');
  click('#message [data-ship]');
- set('shipForm','store','中山門市');set('shipForm','qty','20');
+ set('shipForm','store',masterByName(data.customers,'中山門市').id);set('shipForm','qty','20');
  set('shipForm','eta',taiMinute(Date.now()-3600000));await submit('shipForm');
  check($('message').textContent.includes('不得早於')&&$('shipMetrics').textContent.includes('100 盒'),'預計送達早於出貨，拒絕過帳');
  const eta=taiMinute(Date.now()+3600000);
@@ -236,7 +236,7 @@ async function scenario() {
  check($('shipMetrics').textContent.includes('80 盒'),'出貨 20 盒後剩 80 盒');
  const shipment=data.shipments.at(-1);
  check(shipment.eta===parseTaipeiTime(eta,'驗證時間')&&shipment.departedAt===shipment.time&&tracking().includes(shipment.id),'保存台灣出貨與預計送達時間');
- set('shipForm','store','站前門市');set('shipForm','qty','81');set('shipForm','eta',eta);await submit('shipForm');
+ set('shipForm','store',masterByName(data.customers,'站前門市').id);set('shipForm','qty','81');set('shipForm','eta',eta);await submit('shipForm');
  check($('message').textContent.includes('最多可出貨 80 盒')&&$('shipForm').elements.qty.value==='81','超量不出貨且保留欄位');
  click('[data-delivery-id="'+shipment.id+'"]');
  set('deliveryForm','signer','林店員');set('deliveryForm','arrived',taiMinute(Date.now()+7200000));
@@ -356,8 +356,83 @@ async function scenario() {
  const query=$('masterQuery');query.value='測試收貨點';query.dispatchEvent(new Event('input',{bubbles:true}));
  check($('masterRows').querySelectorAll('tbody tr').length===1,'可新增及搜尋收貨對象');
  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'主檔畫面無水平溢出');
+
+ nav('receive');
+ check(![...$('receiveForm').elements.supplier.options].some(option=>option.value===supplier.id),'停用供應商從收貨選單移除');
+ const known=masterByName(data.suppliers,'台灣良米');
+ const riceLot=data.lots.find(lot=>lot.batch==='DEMO-RM-001');
+ const riceBalance=riceLot.warehouse;
+ await commit(db=>saveMaster(db,'suppliers',known.id,{name:'台灣良米新版'}));
+ const receiveMaterial=async (code,batch,qty)=>{
+  nav('receive');set('receiveForm','code',code);set('receiveForm','supplier',known.id);
+  set('receiveForm','batch',batch);set('receiveForm','expiry',batch==='DEMO-RM-001'?riceLot.expiry:taiDate());set('receiveForm','qty',qty);
+  await submit('receiveForm');
+  if(!$('message').textContent.includes('RCV-')) throw Error($('message').textContent);
+ };
+ await receiveMaterial('RM-001',riceLot.batch,'96');
+ check(data.lots.find(lot=>lot.key===riceLot.key).warehouse===riceBalance+96*SCALE&&
+  data.receipts.at(-1).vendor==='台灣良米新版'&&data.receipts.at(-1).key===riceLot.key,'更名後收貨仍沿用原批次與帳面量');
+ await receiveMaterial('RM-002','UI-D-CURRY','40');
+ await receiveMaterial('RM-003','UI-D-CHICKEN','70');
+ for(const [code,batch,qty] of [['RM-001',riceLot.batch,'96'],['RM-002','UI-D-CURRY','40'],['RM-003','UI-D-CHICKEN','70']]) {
+  nav('issue');set('issueForm','code',code);set('issueForm','line','D');
+  const option=[...$('issueForm').elements.key.options].find(row=>row.textContent.includes(batch));
+  set('issueForm','key',option.value);set('issueForm','qty',qty);await submit('issueForm');
+  if(data.issues.at(-1)?.line!=='D') throw Error($('message').textContent);
+ }
+ check(data.issues.at(-1).lineName==='測試產線','D 線領料單保存作業當時的產線名稱');
+ nav('quality');filter('location','D');
+ check(warehouseRows().length===3&&warehouseRows().every(row=>row.cells[2].textContent.includes('測試產線')),'庫存管理可篩選新增產線');
+ for(const [code,qty] of [['SF-RICE','96'],['SF-CURRY','1'],['FG-001','1']]) {
+  nav('plan');set('planForm','line','D');set('planForm','code',code);set('planForm','qty',qty);
+  await submit('planForm');click('[data-preview]');click('[data-finish]');await wait();
+  if(data.jobs.at(-1)?.code!==code||data.jobs.at(-1)?.line!=='D') throw Error($('message').textContent);
+ }
+ const newJob=data.jobs.at(-1);
+ check(newJob.batch.includes('-D-')&&newJob.lineName==='測試產線','D 線半成品與成品可完工並按代碼配號');
+ const buyer=masterByName(data.customers,'測試收貨點');
+ nav('ship');
+ $('shipChoose').value=newJob.batch;$('shipChoose').dispatchEvent(new Event('change',{bubbles:true}));
+ set('shipForm','store',buyer.id);set('shipForm','qty','1');
+ set('shipForm','eta',taiMinute(Date.now()+3600000));await submit('shipForm');
+ const newShipment=data.shipments.at(-1);
+ check(newShipment.customerId===buyer.id&&newShipment.to==='測試收貨點'&&available(data,newJob)===0,'可選新收貨對象並以固定代碼出貨扣帳');
+ await commit(db=>{
+  saveMaster(db,'customers',buyer.id,{name:'測試收貨點新版'});
+  db.productionLines.find(r=>r.id==='D').active=false;
+ });
+ nav('trace');click('[data-trace-tab="store"]');pickStore('測試收貨點新版');
+ check(storeDetails().textContent.includes(newShipment.id)&&storeDetails().textContent.includes('測試收貨點'),'更名後門市追蹤可查原出貨單與原名稱');
+ nav('issue');
+ check(![...$('issueForm').elements.line.options].some(option=>option.value==='D'),'停用產線移出領料選單');
+ nav('quality');filter('location','D');filter('balance','all');
+ check(warehouseRows().length>=3,'停用產線及其歷史庫位仍可查詢');
+
  click('[data-mode]');
  check(localStorage.getItem(KEY)===before,'範例資料隔離');
+ try {
+  const legacy=seed();
+  delete legacy.suppliers;delete legacy.productionLines;delete legacy.customers;
+  for(const lot of legacy.lots) delete lot.supplierId;
+  for(const row of legacy.receipts) {delete row.supplierId;delete row.vendor;}
+  for(const row of legacy.shipments) delete row.customerId;
+  const raw=JSON.stringify(legacy);
+  localStorage.setItem(KEY,raw);
+  nav('receive');
+  check(localStorage.getItem(KEY)===raw&&data.lots.find(lot=>lot.vendor)?.supplierId,'開啟舊資料先補主檔關聯，保留原儲存內容');
+  const supplier=masterByName(data.suppliers,'台灣良米');
+  set('receiveForm','supplier',supplier.id);set('receiveForm','code','RM-001');
+  set('receiveForm','batch','UI-MIGRATION');set('receiveForm','expiry',taiDate());set('receiveForm','qty','1');
+  await submit('receiveForm');
+  const stored=JSON.parse(localStorage.getItem(KEY));
+  sync();
+  check(stored.shipments[0].customerId&&stored.receipts.at(-1).supplierId===supplier.id&&
+   data.lots.find(lot=>lot.batch==='UI-MIGRATION')?.warehouse===SCALE,'首次成功過帳保存轉換，重新讀取可核對單據與新批次');
+ } finally {
+  if(before===null) localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY,before);
+  sync();
+ }
  return checks;
 }
 try {
