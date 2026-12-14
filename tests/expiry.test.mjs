@@ -242,3 +242,40 @@ test('盤點拒絕過時帳面量、缺原因及成品小數',()=>{
   assert(errors===3&&before===JSON.stringify(db));
  }`);
 });
+
+test('主檔轉換可重複執行並保留單據與庫存，停用限制涵蓋歷史名稱',()=>{
+ run(`{
+  const db=seed(clock);
+  const lot=db.lots.find(l=>l.vendor&&!SUPPLIERS.includes(l.vendor))||db.lots.find(l=>l.vendor);
+  db.shipments[0].to='自訂配送點';
+  delete db.suppliers;delete db.productionLines;delete db.customers;
+  const untouched=JSON.stringify([db.lots,db.receipts,db.jobs,db.shipments]);
+  migrateMasters(db);
+  const once=JSON.stringify(db);
+  migrateMasters(db);
+  assert(JSON.stringify(db)===once);
+  const customer=masterByName(db.customers,'自訂配送點');
+  assert(customer.incomplete);
+  const renamed=saveMaster(db,'customers',customer.id,{name:'更名配送點'});
+  assert(renamed.id===customer.id&&renamed.aliases.includes('自訂配送點'));
+  renamed.active=false;
+  migrateMasters(db);
+  assert(db.customers.filter(r=>r.aliases.includes('自訂配送點')).length===1);
+  let blocked=false;
+  const job=db.jobs.find(j=>available(db,j,today)>0);
+  try {ship(db,job.batch,'自訂配送點',1,clock)} catch(e) {blocked=e.message.includes('已停用')}
+  assert(blocked&&JSON.stringify([db.lots,db.receipts,db.jobs,db.shipments])===untouched);
+  const supplier=masterByName(db.suppliers,lot.vendor);
+  const renamedSupplier=saveMaster(db,'suppliers',supplier.id,{name:'更名供應商'});
+  renamedSupplier.active=false;
+  const previous=JSON.stringify(db);
+  blocked=false;
+  try {receipt(db,{code:lot.code,vendor:lot.vendor,batch:lot.batch,expiry:lot.expiry,qty:SCALE},clock)}
+  catch(e) {blocked=e.message.includes('已停用')}
+  assert(blocked&&JSON.stringify(db)===previous);
+  db.productionLines.find(r=>r.id==='A').active=false;
+  blocked=false;
+  try {issue(db,lot.key,'A',SCALE,clock)} catch(e) {blocked=e.message.includes('已停用')}
+  assert(blocked);
+ }`);
+});

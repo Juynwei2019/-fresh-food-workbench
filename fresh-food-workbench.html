@@ -33,7 +33,7 @@ const TYPES = ['成品','半成品','原料','包材'];
 const MATERIAL_TYPES = ['原料','包材'];
 const pages = {
  home:['作業首頁','⌂'], board:['營運看板','▦'], receive:['原料收貨','⇥'], issue:['領料入線','⇄'], plan:['試算與完工','▤'],
- ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], count:['盤點','✓'], items:['品項與配方','◇'], jobs:['完工紀錄','◷']
+ ship:['成品出貨','↗'], trace:['批號追溯','⌕'], quality:['庫存管理','▥'], count:['盤點','✓'], items:['品項與配方','◇'], jobs:['完工紀錄','◷'], masters:['基本資料管理','▤']
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byText = (a,b) => String(a).localeCompare(String(b), 'en', {sensitivity:'variant'});
@@ -73,8 +73,66 @@ const finishedBalance = (db,job) => (db.counts||[]).reduce((balance,c)=>{
 const available = (db,job,today=taiDate()) => item(db,job.code)?.type==='成品'&&usable(job,today)?finishedBalance(db,job):0;
 const shiftDate = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value))&&shiftDate(value,0)===value;
+const MASTER_TYPES = {
+ suppliers:{title:'供應商',prefix:'SUP',fields:[
+  ['category','供應商類別'],['taxId','統一編號'],['contact','聯絡人'],['phone','聯絡電話'],
+  ['emergency','緊急聯絡電話'],['address','地址'],['registration','食品業者登錄字號']
+ ]},
+ productionLines:{title:'產線',fields:[
+  ['area','所屬區域'],['category','產線類型'],['manager','負責人'],['shift','作業時段'],['capacity','標準產能（含單位）']
+ ]},
+ customers:{title:'收貨對象',prefix:'CUS',fields:[
+  ['category','對象類別'],['storeCode','門市代號'],['channel','所屬通路'],['area','配送區域'],
+  ['address','配送地址'],['contact','聯絡人'],['phone','聯絡電話'],['emergency','緊急聯絡電話']
+ ]}
+};
+function nextMasterCode(records,prefix) {
+ const serial=records.reduce((last,r)=>Math.max(last,Number(r.id.slice(prefix.length+1))||0),0)+1;
+ return prefix+'-'+String(serial).padStart(3,'0');
+}
+function masterByName(records,name) {
+ return records?.find(r=>r.name===name||r.aliases.includes(name));
+}
+function migrateMasters(db) {
+ db.productionLines??=LINES.map(id=>({id,name:id+' 線',active:true,aliases:[]}));
+ for(const [kind,defaults,history] of [
+  ['suppliers',SUPPLIERS,db.lots.map(lot=>lot.vendor)],
+  ['customers',STORES,db.shipments.map(shipment=>shipment.to)]
+ ]) {
+  const records=db[kind]??=[];
+  for(const name of new Set([...defaults,...history].filter(Boolean))) {
+   if(masterByName(records,name)) continue;
+   records.push({id:nextMasterCode(records,MASTER_TYPES[kind].prefix),name,active:true,aliases:[],incomplete:!defaults.includes(name)});
+  }
+ }
+ return db;
+}
+function assertMasterActive(db,kind,value) {
+ const record=kind==='productionLines'?db[kind]?.find(r=>r.id===value):masterByName(db[kind],value);
+ assert(record?.active!==false,MASTER_TYPES[kind].title+'「'+(record?.name||value)+'」已停用，無法登錄新作業。');
+}
+function saveMaster(db,kind,id,entry) {
+ const config=MASTER_TYPES[kind],records=db[kind];
+ const existing=records.find(r=>r.id===id);
+ assert(!id||existing,'找不到要編輯的主檔，請重新選擇。');
+ assert(entry.name,'請輸入'+config.title+'名稱。');
+ const normalized=entry.name.toLowerCase();
+ assert(!records.some(r=>r!==existing&&[r.name,...r.aliases].some(n=>n.toLowerCase()===normalized)),
+  '此名稱或歷史名稱已由其他主檔使用。');
+ if(!existing&&kind==='productionLines') {
+  assert(/^[A-Z][A-Z0-9]{0,11}$/.test(entry.code),'新產線代碼須以英文字母開頭，最多 12 碼英文字母或數字。');
+  assert(!['WH','PK','FG'].includes(entry.code)&&!records.some(r=>r.id===entry.code),'此產線代碼已使用或為保留庫位。');
+ }
+ const code=existing?.id||(config.prefix?nextMasterCode(records,config.prefix):entry.code);
+ const aliases=existing?[...new Set([...existing.aliases,existing.name])].filter(n=>n!==entry.name):[];
+ const fields=Object.fromEntries(config.fields.map(([key])=>[key,entry[key]||'']));
+ const record={...fields,id:code,name:entry.name,active:existing?.active??true,aliases,incomplete:false};
+ if(existing) records[records.indexOf(existing)]=record;
+ else records.push(record);
+ return record;
+}
 function base() {
- return {
+ return migrateMasters({
  items:[
   {code:'FG-001',name:'雞肉咖哩飯',type:'成品',unit:'盒',output:100,children:[{code:'SF-RICE',qty:'9600',loss:'0'},{code:'SF-CURRY',qty:'100',loss:'0'},{code:'PK-001',qty:'100',loss:'1.5'}]},
   {code:'SF-RICE',name:'白飯',type:'半成品',unit:'g',output:1000,children:[{code:'RM-001',qty:'1000',loss:'0'}]},
@@ -82,7 +140,7 @@ function base() {
   {code:'RM-001',name:'白米',type:'原料',unit:'g'}, {code:'RM-002',name:'咖哩醬',type:'原料',unit:'g'},
   {code:'RM-003',name:'雞腿肉',type:'原料',unit:'g'}, {code:'PK-001',name:'含蓋餐盒',type:'包材',unit:'組'}
  ], lots:[], receipts:[], issues:[], jobs:[], shipments:[], disposals:[]
- };
+ });
 }
 function receipt(db, entry, time=Date.now()) {
  const {code,vendor,expiry,qty} = entry;
@@ -91,6 +149,7 @@ function receipt(db, entry, time=Date.now()) {
  const batch=entry.batch||sequence(db.lots.filter(l=>l.batch.startsWith(prefix+'-')&&/^\d{3,12}$/.test(l.batch.slice(prefix.length+1))),'batch',prefix);
  assert(MATERIAL_TYPES.includes(item(db,code)?.type),'請選擇原料或包材。');
  assert(batch && vendor,'請填寫供應商批號與供應商名稱。');
+ assertMasterActive(db,'suppliers',vendor);
  assert(validDate(expiry),'請填寫有效效期。');
  integer(qty,'收貨量');
  const key = lotKey(code,batch,vendor);
@@ -104,6 +163,7 @@ function receipt(db, entry, time=Date.now()) {
 function issue(db,key,line,qty,time=Date.now()) {
  const lot = db.lots.find(l=>l.key===key);
  assert(LINES.includes(line),'請選擇產線。');
+ assertMasterActive(db,'productionLines',line);
  integer(qty,'領料量');
  assert(lot&&MATERIAL_TYPES.includes(item(db,lot.code)?.type),'找不到可領料的原料或包材批次。');
  assert(usable(lot,taiDate(time)),'原料批次已過期，效期為 '+lot.expiry+'。');
@@ -172,7 +232,7 @@ function seed(now=Date.now()) {
  const historicalShipment=ship(db,'DEMO-FG-003',STORES[2],10,day(1)+1800000,{eta:taiMinute(day(1)+3600000)});
  confirmDelivery(db,historicalShipment.id,{arrived:taiMinute(day(1)+5400000),signer:'站前值班人員',note:'範例：較原定時間晚 30 分鐘。'},day(1)+6000000);
  for(const records of [db.receipts,db.issues,db.jobs,db.shipments]) records.sort((a,b)=>a.time-b.time);
- return db;
+ return migrateMasters(db);
 }
 function item(db,code) { return db.items.find(i=>i.code===code); }
 function amount(db,code,n) { return num(n)+' '+(item(db,code)?.unit || ''); }
@@ -181,6 +241,7 @@ function calculate(db,args,today=taiDate()) {
  const {code,line,qty}=args;
  assert(['成品','半成品'].includes(item(db,code)?.type),'請選擇成品或半成品。');
  assert(LINES.includes(line),'請選擇產線。');
+ assertMasterActive(db,'productionLines',line);
  const semi=item(db,code).type==='半成品';
  const outputUnits=semi?units(qty):integer(qty,'生產量');
  const totals=new Map();
@@ -228,6 +289,7 @@ function calculate(db,args,today=taiDate()) {
 function finish(db,args,calc,time=Date.now(),demoBatch) {
  assert(!calc.shortages,'指定產線有效庫存不足，完工未過帳。');
  const {code,line,qty,expiry}=args;
+ assertMasterActive(db,'productionLines',line);
  const today=taiDate(time);
  assert(validDate(expiry)&&expiry>=today,'效期須為完工當日或之後的有效日期。');
  const date=today.replaceAll('-','');
@@ -263,6 +325,7 @@ function ship(db,batch,to,qty,time=Date.now(),schedule) {
  assert(job&&item(db,job.code).type==='成品','找不到成品批次。');
  assert(usable(job,taiDate(time)),job.expiry?'此成品批次已過期。':'此批尚未設定效期，請先登錄效期。');
  assert(to,'請選擇或輸入收貨對象。');
+ assertMasterActive(db,'customers',to);
  integer(qty,'出貨量');
  const max=available(db,job,taiDate(time));
  assert(qty<=max,'此批目前最多可出貨 '+amount(db,job.code,max)+'。');
@@ -295,7 +358,7 @@ function readNormal() {
  const data=JSON.parse(raw);
  assert(['items','lots','receipts','issues','jobs','shipments'].every(k=>Array.isArray(data?.[k])),'儲存資料格式不完整。');
  data.disposals??=[];
- return data;
+ return migrateMasters(data);
 }
 let data;
 try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
@@ -322,6 +385,7 @@ async function commit(change) {
     data=db;
     return result;
    }
+   migrateMasters(db);
    if(!isDemo) localStorage.setItem(KEY,JSON.stringify(db));
    data=db;
    return result;
@@ -366,15 +430,46 @@ const form=(id,fields,action)=>'<form id="'+id+'" novalidate><div class="fields"
 const metrics=(rows)=>'<div class="metrics">'+rows.map(([title,value])=>'<div>'+esc(title)+'<strong>'+esc(value)+'</strong></div>').join('')+'</div>';
 const lotName=l=>l.vendor?l.batch+' · '+l.vendor:l.batch;
 const qtyText=(code,qty)=>esc(amount(data,code,qty));
+let masterKind='suppliers',editingMaster='',masterQuery='',masterStatus='';
+function masterRows() {
+ const query=masterQuery.toLowerCase();
+ const records=data[masterKind].filter(r=>
+  (!masterStatus||String(r.active)===masterStatus)&&
+  [r.id,r.name,...r.aliases,r.category,r.contact,r.manager,r.storeCode].join(' ').toLowerCase().includes(query));
+ return table(['代碼','名稱','狀態','資料來源','操作'],records.map(r=>[
+  esc(r.id),esc(r.name)+(r.aliases.length?'<br><small>歷史名稱 '+esc(r.aliases.join('、'))+'</small>':''),
+  r.active?'啟用':'停用',r.incomplete?'歷史轉入，待補資料':dash,
+  button('編輯','data-master-edit="'+esc(r.id)+'"')
+ ]));
+}
+function mastersView() {
+ const config=MASTER_TYPES[masterKind];
+ const current=data[masterKind].find(r=>r.id===editingMaster);
+ const editing=editingMaster!=='';
+ const editor=editing?panel('<h2>'+(current?'編輯':'新增')+config.title+'</h2>'+
+  form('masterForm',
+   (current?'<p>固定代碼 '+esc(current.id)+'</p>':masterKind==='productionLines'?field('產線代碼',input('code','','required maxlength="12"')):'')+
+   field(config.title+'名稱',input('name',current?.name,'required maxlength="100"'))+
+   config.fields.map(([key,title])=>field(title,input(key,current?.[key]))).join(''),
+   '儲存主檔')+
+  '<div class="row">'+(current?button(current.active?'停用':'重新啟用','data-master-toggle="'+esc(current.id)+'" data-master-active="'+!current.active+'"'):'')+
+  button('關閉編輯','data-master-edit=""')+'</div>'):'';
+ return panel('<div class="row" aria-label="主檔類別">'+Object.entries(MASTER_TYPES).map(([key,type])=>
+  button(type.title,'data-master-kind="'+key+'" aria-pressed="'+(key===masterKind)+'"',key===masterKind?'primary':'')).join('')+'</div>')+
+  editor+panel('<div class="row spread"><h2>'+config.title+'清單</h2>'+button('新增'+config.title,'data-master-edit="new"','primary')+'</div>'+
+  '<div class="fields">'+field('搜尋代碼或名稱',input('q',masterQuery,'type="search" id="masterQuery"'))+
+  field('狀態',select('status',options([['','全部'],['true','啟用'],['false','停用']],masterStatus),'id="masterStatus"'))+
+  '</div><div id="masterRows">'+masterRows()+'</div>');
+}
 function render() {
  countRows=[];countPreview=null;
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
  $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
- $('supportNav').innerHTML=nav(['quality','count','trace','items','jobs']);
+ $('supportNav').innerHTML=nav(['quality','count','trace','items','masters','jobs']);
  const mode=demonstration?'範例模式':'一般模式';
  $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
  $('crumb').textContent='作業台 / '+pages[page][0];
- const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,count:qualityView,items:itemsView,jobs:jobsView};
+ const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,count:qualityView,items:itemsView,masters:mastersView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
@@ -382,7 +477,7 @@ function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p></section>'+
  '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
- '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>'+
+ '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+tile('masters','管理供應商、產線及收貨對象','開啟基本資料 →')+'</div></section>'+
  (demonstration?demoGuide():'');
 }
 function demoGuide() {
@@ -1242,6 +1337,19 @@ document.addEventListener('click',async event=>{
  if(!el || busy) return;
  const d=el.dataset;
  try {
+  if('masterKind' in d) {
+   masterKind=d.masterKind;editingMaster=masterQuery=masterStatus='';go('masters');return;
+  }
+  if('masterEdit' in d) {editingMaster=d.masterEdit;go('masters');return;}
+  if('masterToggle' in d) {
+   const record=await commit(db=>{
+    const record=db[masterKind].find(r=>r.id===d.masterToggle);
+    assert(record,'找不到此主檔。');
+    record.active=d.masterActive==='true';
+    return record;
+   });
+   editingMaster='';render();message(record.name+(record.active?'已重新啟用':'已停用'));return;
+  }
   if('countStart' in d) {
    countRows=filteredPositions();countPreview=null;
    $('page').innerHTML=countSheet(countRows);window.scrollTo(0,0);return;
@@ -1305,6 +1413,7 @@ document.addEventListener('click',async event=>{
    deliveryTarget='';deliveryFilters={store:'',status:'',date:''};
    qualityTarget='';qualityQuery='';warehouseFilters=inventoryFilters();stockHistoryTarget='';
    editing='';bomEditing='';
+   masterKind='suppliers';editingMaster=masterQuery=masterStatus='';
    go('home');
   }
   if('traceTab' in d) {traceTab=d.traceTab;go('trace');}
@@ -1384,6 +1493,7 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(el.id==='masterStatus') {masterStatus=el.value;$('masterRows').innerHTML=masterRows();}
  if('anomalyFilter' in el.dataset) {
   anomalyFilter[el.name]=el.value;
   refreshAnomalyRows();
@@ -1448,6 +1558,7 @@ document.addEventListener('input',e=>{
  }
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
  if(el.id==='anomalyKeyword') {anomalyFilter.keyword=el.value.trim();refreshAnomalyRows();}
+ if(el.id==='masterQuery') {masterQuery=el.value.trim();$('masterRows').innerHTML=masterRows();}
  if(el.id==='qualityQuery') {qualityQuery=el.value.trim();$('qualityRows').innerHTML=qualityRows();}
 });
 document.addEventListener('submit',async event=>{
@@ -1458,6 +1569,14 @@ document.addEventListener('submit',async event=>{
  const val=name=>String(f.get(name)??'').trim();
  try {
   switch(form.id) {
+   case 'masterForm': {
+    const entry={name:val('name'),code:val('code').toUpperCase()};
+    for(const [key] of MASTER_TYPES[masterKind].fields) entry[key]=val(key);
+    assert(entry.name.length<=100,'名稱不得超過 100 字。');
+    const id=editingMaster==='new'?'':editingMaster;
+    const record=await commit(db=>saveMaster(db,masterKind,id,entry));
+    editingMaster=masterQuery=masterStatus='';render();message('主檔已儲存 · '+record.id+' · '+record.name);break;
+   }
    case 'countForm': {
     countPreview=null;$('countReview').innerHTML='';
     const operator=val('operator'),reason=val('reason'),lines=[];
