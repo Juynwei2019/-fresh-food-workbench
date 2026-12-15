@@ -12,8 +12,19 @@
 @media(max-width:760px){.trace-tree ul{margin-left:4px;padding-left:9px}.trace-tree ul>li:before{left:-9px;width:9px}}
 .board-actions{margin-bottom:18px}.board-actions .board-stat{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.board-actions .board-stat h2{font-size:16px;margin:0}.board-actions .board-stat strong{font-size:clamp(19px,2.5vw,27px);margin:0}.board-actions .board-stat button{margin-top:auto}.board-actions .board-stat.has-overdue{border-top-color:#a14431}.board-bar{display:flex;align-items:center;gap:8px}.board-bar-track{flex:1;height:6px;min-width:0;background:#edf2ee;border-radius:99px;overflow:hidden}.board-bar-fill{display:block;height:100%;background:#398565;border-radius:inherit}.board-bar strong{min-width:2ch;text-align:right}
 [data-arrival-rule]{min-width:0;margin:0 0 12px}[data-arrival-rule] .row{margin-bottom:8px}[data-arrival-hint]{display:block}
+[hidden]{display:none!important}
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(ellipse at top left,#dbebde,transparent 65%),#f4f7f4}
+.login-card{width:min(100%,420px);min-width:0;background:white;border-radius:20px;overflow:hidden;box-shadow:0 16px 55px #14382417}
+.login-brand{background:#142e24;padding:24px 30px}
+.login-body{padding:clamp(20px,5vw,30px);display:grid;gap:14px}
+.login-body h1{font-size:26px;margin:0}
+.login-body p,.login-body button{margin:0}
+#loginForm{display:grid;gap:14px}
+#loginError:empty{display:none}
+.modebox{flex-wrap:wrap;overflow-wrap:anywhere}
 </style>
-<div class="layout">
+<main id="login"></main>
+<div class="layout" id="workbench" hidden>
 <aside>
 <div class="brand"><b aria-hidden="true">▦</b><div>鮮食工廠作業台<small>FRESH FOOD WORKBENCH</small></div></div>
 <div><p class="nav-title">工廠作業</p><nav id="mainNav" aria-label="工作區"></nav></div>
@@ -491,8 +502,7 @@ function readNormal() {
  data.disposals??=[];
  return migrateMasters(data);
 }
-let data;
-try { data=readNormal(); } catch(e) { data=base(); normalError=e.message; }
+let data=base();
 let demonstration=false, page='home', busy=false;
 let plan={code:'FG-001',line:'A',qty:'100',only:false}, issueDraft=null, preview=null;
 let shipBatch='', shipOpen=false, jobBatch='', traceMode='all', traceBatch='', traceCode='', traceSelection=null;
@@ -505,6 +515,7 @@ const inventoryFilters=(location='',status='')=>({type:'',location,status,balanc
 let warehouseFilters=inventoryFilters(), stockHistoryTarget='';
 let editing='', bomEditing='';
 async function commit(change) {
+ assert(demonstration||signedInUser,'請先登入。');
  assert(!busy,'已有作業正在儲存，請稍候。');
  busy=true;
  const isDemo=demonstration;
@@ -526,7 +537,7 @@ async function commit(change) {
  } finally { busy=false; }
 }
 function sync() {
- if(demonstration) return;
+ if(demonstration||!signedInUser) return;
  try { data=readNormal(); normalError=''; }
  catch(e) { normalError=e.message; }
 }
@@ -662,13 +673,69 @@ function mastersView() {
   field('狀態',select('status',options([['','全部'],['true','啟用'],['false','停用']],masterStatus),'id="masterStatus"'))+
   '</div><div id="masterRows">'+masterRows()+'</div>');
 }
+const ACCOUNT_KEY='fresh-food-workbench.local-account.v1';
+let signedInUser='';
+function loginView() {
+ let accountExists;
+ try {accountExists=localStorage.getItem(ACCOUNT_KEY)!==null;}
+ catch {accountExists=null;}
+ const setup=accountExists===false;
+ $('workbench').hidden=true;
+ for(const id of ['mainNav','supportNav','modeBox','crumb','page']) $(id).replaceChildren();
+ $('login').hidden=false;
+ $('login').innerHTML='<section class="login-card" aria-labelledby="login-title">'+
+  '<div class="login-brand"><div class="brand"><b aria-hidden="true">▦</b><div>鮮食工廠作業台<small>FRESH FOOD WORKBENCH</small></div></div></div>'+
+  '<div class="login-body"><h1 id="login-title">'+(setup?'建立本機帳號':'人員登入')+'</h1>'+
+  '<p class="muted">'+(setup?'首次使用，請設定這個瀏覽器的一組帳號與密碼。既有作業資料會保留。':'請使用此瀏覽器設定的本機帳號。')+'</p>'+
+  '<form id="loginForm" novalidate data-setup="'+setup+'">'+
+  field('帳號',input('username','','autocomplete="username" maxlength="64" required'))+
+  field('密碼',input('password','','type="password" autocomplete="'+(setup?'new':'current')+'-password" required'+(setup?' placeholder="至少 8 個字元"':'')))+
+  (setup?field('確認密碼',input('repeat','','type="password" autocomplete="new-password" required')):'')+
+  '<label class="inline"><input type="checkbox" id="showPassword">顯示密碼</label>'+
+  '<div id="loginError" class="short" role="alert"></div>'+
+  submit(setup?'建立帳號並登入':'登入作業台')+'</form>'+
+  button('開啟完整範例','data-mode')+
+  '<small class="muted">範例可直接試用。帳號僅供本機登入，作業資料仍由瀏覽器儲存。</small></div></section>';
+ if(accountExists===null||!globalThis.crypto?.subtle) {
+  $('loginError').textContent=accountExists===null?'無法存取本機儲存空間，請檢查瀏覽器設定。':'此環境缺少密碼驗證功能，請使用 HTTPS 或支援 Web Crypto 的瀏覽器。';
+  $('loginForm').querySelector('button').disabled=true;
+ }
+}
+async function verifyLogin(form) {
+ const username=form.elements.username.value.trim();
+ const password=form.elements.password.value;
+ const setup=form.dataset.setup==='true';
+ assert(username&&password.trim(),'請填寫帳號與密碼。');
+ if(setup) {
+  assert(password.length>=8,'密碼至少需要 8 個字元。');
+  assert(password===form.elements.repeat.value,'兩次輸入的密碼不同，請重新確認。');
+ }
+ const saved=localStorage.getItem(ACCOUNT_KEY);
+ assert(setup===(saved===null),'本機帳號已變更，請重新整理頁面。');
+ const account=setup?{username,salt:Array.from(crypto.getRandomValues(new Uint8Array(16)))}:JSON.parse(saved);
+ const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:new Uint8Array(account.salt)},material,256);
+ const digest=btoa(String.fromCharCode(...new Uint8Array(bits)));
+ const finishLogin=()=>{
+  assert(localStorage.getItem(ACCOUNT_KEY)===saved,'本機帳號已變更，請重新整理頁面。');
+  if(setup) localStorage.setItem(ACCOUNT_KEY,JSON.stringify({...account,digest}));
+  else assert(username===account.username&&digest===account.digest,'帳號或密碼錯誤，請重新輸入。');
+  signedInUser=username;
+ };
+ if(navigator.locks?.request) await navigator.locks.request(ACCOUNT_KEY,finishLogin);
+ else finishLogin();
+}
 function render() {
+ if(!demonstration&&!signedInUser) {loginView();return;}
+ $('login').replaceChildren();
+ $('login').hidden=true;
+ $('workbench').hidden=false;
  countRows=[];countPreview=null;
  const nav=(list)=>list.map(k=>'<button type="button" data-go="'+k+'" '+(page===k?'aria-current="page"':'')+'><span aria-hidden="true">'+pages[k][1]+'</span>'+pages[k][0]+'</button>').join('');
  $('mainNav').innerHTML=nav(['home','board','receive','issue','plan','ship']);
  $('supportNav').innerHTML=nav(['quality','count','trace','items','masters','jobs']);
- const mode=demonstration?'範例模式':'一般模式';
- $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode');
+ const mode=demonstration?'範例模式':'一般模式 · '+esc(signedInUser);
+ $('modeBox').innerHTML='<span class="pill '+(demonstration?'demo':'')+'">'+mode+'</span>'+button(demonstration?'離開完整範例':'開啟完整範例','data-mode')+(signedInUser?button('登出','data-logout'):'');
  $('crumb').textContent='作業台 / '+pages[page][0];
  const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,count:qualityView,items:itemsView,masters:mastersView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
@@ -1556,6 +1623,7 @@ document.addEventListener('click',async event=>{
  if(!el || busy) return;
  const d=el.dataset;
  try {
+
   if('addArrivalRule' in d) {
    $('masterArrivalRules').insertAdjacentHTML('beforeend',arrivalRuleFields({},masterKind==='customers'));
    $('masterArrivalRules').lastElementChild.querySelector('input').focus();return;
@@ -1628,9 +1696,10 @@ document.addEventListener('click',async event=>{
    $('deliveryTitle')?.scrollIntoView({block:'start'});
   }
   if('refreshDelivery' in d) {sync();$('deliveryRows').innerHTML=deliveryRows();}
-  if('mode' in d) {
-   if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
-   else demonstration=false;
+  if('mode' in d||'logout' in d) {
+   if('logout' in d) {signedInUser='';demonstration=false;data=base();}
+   else if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
+   else {demonstration=false;data=base();}
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
    shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardSection='overview';boardPeriod=demonstration?'all':'today';
@@ -1719,6 +1788,9 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(el.id==='showPassword') {
+  for(const control of f.querySelectorAll('[name="password"],[name="repeat"]')) control.type=el.checked?'text':'password';
+ }
  if(el.id==='masterStatus') {masterStatus=el.value;$('masterRows').innerHTML=masterRows();}
  if('anomalyFilter' in el.dataset) {
   anomalyFilter[el.name]=el.value;
@@ -1797,6 +1869,19 @@ document.addEventListener('submit',async event=>{
  const form=event.target;
  event.preventDefault();
  if(busy) return;
+ if(form.id==='loginForm') {
+  busy=true;
+  const submitButton=form.querySelector('button');
+  submitButton.disabled=true;
+  try {
+   await verifyLogin(form);
+   go(globalThis.location.hash==='#masters'?'masters':'home');
+  } catch(e) {
+   $('loginError').textContent=e.message;
+   submitButton.disabled=false;
+  } finally {busy=false;}
+  return;
+ }
  const f=new FormData(form);
  const val=name=>String(f.get(name)??'').trim();
  try {

@@ -32,6 +32,32 @@ async function scenario() {
  const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
  const submit=async form=>{$(form).requestSubmit();await wait();};
  const before=localStorage.getItem(KEY);
+ if(localStorage.getItem(ACCOUNT_KEY)!==null) throw Error('請使用獨立的空白測試設定檔。');
+ const login=async password=>{
+  set('loginForm','username','測試員');
+  set('loginForm','password',password);
+  if($('loginForm').elements.repeat) set('loginForm','repeat',password);
+  await submit('loginForm');
+  for(let i=0;busy&&i<100;i++) await wait();
+ };
+ try {
+  render();
+  check($('workbench').hidden&&$('loginForm').elements.repeat,'首次使用建立帳號');
+  click('#login [data-mode]');
+  check($('mainNav').textContent.includes('作業首頁')&&demonstration,'登入前可開啟完整範例');
+  click('[data-mode]');
+  check($('workbench').hidden&&!signedInUser&&before===localStorage.getItem(KEY),'訪客離開範例後返回登入');
+  await login('test-login-123');
+  check(!$('workbench').hidden&&!localStorage.getItem(ACCOUNT_KEY).includes('test-login-123'),'建立帳號並登入，密碼未以明文儲存');
+  click('[data-logout]');
+  await login('wrong-password');
+  check($('workbench').hidden&&$('loginError').textContent.includes('錯誤'),'登出後錯誤密碼遭拒絕');
+  check(document.documentElement.scrollWidth===document.documentElement.clientWidth,'登入介面無水平溢出');
+  await login('test-login-123');
+  check(!demonstration&&signedInUser==='測試員'&&before===localStorage.getItem(KEY),'正確帳密進入一般模式並保留原資料');
+ } finally {
+  localStorage.removeItem(ACCOUNT_KEY);
+ }
  click('[data-mode]');
  click('[data-demo-plan]');
  check($('planForm').elements.code.value==='FG-001'&&$('planForm').elements.qty.value==='100','範例首頁可直接開始 100 盒試算');
