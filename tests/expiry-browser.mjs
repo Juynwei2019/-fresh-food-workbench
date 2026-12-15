@@ -36,8 +36,14 @@ async function scenario() {
  click('[data-demo-plan]');
  check($('planForm').elements.code.value==='FG-001'&&$('planForm').elements.qty.value==='100','範例首頁可直接開始 100 盒試算');
  nav('home');
+ click('#page [data-batch="DEMO-RM-HIST-CHICKEN"]');
+ check($('traceSelected').textContent.includes('夜間收貨')&&$('traceSelected').textContent.includes('延遲到貨'),'完整範例可追查跨夜收貨及延遲結果');
+ nav('home');
+ click('#page [data-board-delivery="待送達"]');
+ check($('deliveryRows').textContent.includes('站前夜配')&&$('deliveryRows').textContent.includes('待送達'),'完整範例可查看待確認的站前夜配');
+ nav('home');
  click('#page [data-batch="DEMO-FG-003"]');
- check($('traceSelected').textContent.includes('延遲送達')&&$('traceSelected').textContent.includes('站前門市'),'範例首頁可查歷史延遲送達');
+ check($('traceSelected').textContent.includes('延遲送達')&&$('traceSelected').textContent.includes('站前門市')&&$('traceSelected').textContent.includes('站前夜配'),'範例首頁可查歷史延遲送達與約定時段');
  nav('home');
  click('#page [data-batch="DEMO-PK-002"]');
  check($('traceSelected').textContent.includes('C 線 20 組')&&$('traceSelected').textContent.includes('包材庫帳面量 100 組'),'範例包材分列倉庫與 C 線');

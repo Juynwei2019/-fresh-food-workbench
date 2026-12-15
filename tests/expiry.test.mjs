@@ -388,3 +388,21 @@ test('新單據保留時段快照，舊單仍依 ETA，過期時段表單不寫�
   assert(deliveryStatus({eta:1,delivery:{time:2}})==='延遲送達');
  }`);
 });
+
+test('完整範例的跨夜收貨與站前夜配可追溯，保留原成品庫存',()=>{
+ run(`{
+  for(const clock of [Date.parse('2026-12-09T16:00:00Z'),Date.parse('2026-12-10T15:59:59Z')]) {
+   const db=seed(clock);
+   const chicken=findLot(db,'DEMO-RM-HIST-CHICKEN');
+   const r=db.receipts.find(r=>r.key===chicken.key);
+   const delayed=db.shipments.find(s=>s.batch==='DEMO-FG-003');
+   const pending=db.shipments.find(s=>s.batch==='DEMO-FG-002');
+   assert(taiDate(r.arrivalWindow.start)!==taiDate(r.arrivedAt));
+   assert(r.arrivedAt-windowDeadline(r.arrivalWindow)===MINUTE);
+   assert(delayed.delivery.time-deliveryDeadline(delayed)===30*MINUTE);
+   assert(deliveryStatus(pending,clock)==='待送達');
+   assert(available(db,findJob(db,'DEMO-FG-002'),taiDate(clock))===25);
+   assert(jobAncestors(db,findJob(db,'DEMO-FG-003')).some(j=>j.picks.some(p=>p.key===chicken.key)));
+  }
+ }`);
+});
