@@ -1375,8 +1375,38 @@ function jobDetail(j) {
  panel('<h3>出貨流向</h3>'+shipmentRows(j.batch)))+
  (available(data,j)>0?button('登錄出貨','data-ship="'+esc(j.batch)+'"','primary'):'');
 }
+let jobFilters={};
+function jobResults() {
+ const {query='',line,type,from,to,ready}=jobFilters;
+ if(from&&to&&from>to) return '<p class="error" role="alert">完工起日不能晚於迄日，請調整日期。</p>';
+ const keyword=query.trim().toLowerCase();
+ const rows=data.jobs.filter(j=>{
+  const date=taiDate(j.time);
+  return (!from||date>=from)&&(!to||date<=to)&&(!line||line===j.line)&&
+   (!type||type===item(data,j.code).type)&&(!ready||available(data,j)>0)&&
+   (!keyword||[j.batch,j.order,j.code,item(data,j.code).name].some(v=>v.toLowerCase().includes(keyword)));
+ }).reverse();
+ return '<p role="status">符合 '+rows.length+' 筆，共 '+data.jobs.length+' 筆完工紀錄</p>'+
+  (rows.length?rows.map(j=>details(taiDate(j.time)+' · '+label(data,j.code)+' · '+j.batch+' · '+lineLabelAtTransaction(j)+' · '+amount(data,j.code,j.qty),jobDetail(j),j.batch===jobBatch)).join(''):
+  panel('<p class="muted">沒有符合條件的完工紀錄，請調整或清除篩選。</p>'));
+}
 function jobsView() {
- return data.jobs.length?[...data.jobs].reverse().map(j=>details(j.batch+' · '+lineLabelAtTransaction(j)+' · '+amount(data,j.code,j.qty),jobDetail(j),j.batch===jobBatch)).join(''):panel('<p class="muted">目前沒有完工紀錄。</p>');
+ if(!data.jobs.length) return panel('<p class="muted">目前沒有完工紀錄。</p>');
+ const f=jobFilters;
+ const historyLines=[...new Set(data.jobs.map(j=>j.line))].sort().map(id=>[id,lineLabel(data,id)]);
+ return panel('<form id="jobFilters"><div class="fields">'+
+  field('關鍵字',input('query',f.query,'type="search" placeholder="批號、工單、品號或品名"'))+
+  field('產線',select('line',options([['','全部產線'],...historyLines],f.line)))+
+  field('品項類型',select('type',options([['','全部類型'],['成品','成品'],['半成品','半成品']],f.type)))+
+  field('完工起日',input('from',f.from,'type="date"'))+
+  field('完工迄日',input('to',f.to,'type="date"'))+
+  field('出貨條件',select('ready',options([['','全部紀錄'],['yes','僅可出貨成品']],f.ready)))+
+  '</div>'+button('清除篩選','data-clear-jobs')+'</form>')+
+  '<div id="jobResults">'+jobResults()+'</div>';
+}
+function refreshJobResults(form) {
+ jobFilters=Object.fromEntries(new FormData(form));
+ $('jobResults').innerHTML=jobResults();
 }
 const traceStoreAction=name=>'data-trace-store="'+esc(name)+'"';
 function storeTraceView() {
@@ -1624,6 +1654,7 @@ document.addEventListener('click',async event=>{
  const d=el.dataset;
  try {
 
+  if('clearJobs' in d) {jobFilters={};render();$('jobFilters').elements.query.focus();return;}
   if('addArrivalRule' in d) {
    $('masterArrivalRules').insertAdjacentHTML('beforeend',arrivalRuleFields({},masterKind==='customers'));
    $('masterArrivalRules').lastElementChild.querySelector('input').focus();return;
@@ -1701,7 +1732,7 @@ document.addEventListener('click',async event=>{
    else if(!demonstration) { const demo=seed(); demonstration=true; data=demo; }
    else {demonstration=false;data=base();}
    plan={code:'FG-001',line:'A',qty:'100',only:false}; issueDraft=null; preview=null;
-   shipBatch=''; shipOpen=false; jobBatch=''; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
+   shipBatch=''; shipOpen=false; jobBatch=''; jobFilters={}; traceMode='all'; traceBatch=''; traceCode=''; traceSelection=null;
    boardSection='overview';boardPeriod=demonstration?'all':'today';
    anomalyTab='pending';anomalyFilter=anomalyFilters();
    traceTab='batch';storeQuery='';traceStore='';
@@ -1764,7 +1795,7 @@ document.addEventListener('click',async event=>{
     showPlanResult();
     message(result.calc.shortages?'指定產線有效庫存不足，這次完工未過帳。':'扣料分配已更新，請確認新分配後再儲存。',true);
    } else {
-    preview=null; jobBatch=result.batch; page='jobs';render();window.scrollTo(0,0);
+    preview=null; jobFilters={}; jobBatch=result.batch; page='jobs';render();window.scrollTo(0,0);
     const semi=item(data,result.code).type==='半成品';
     message((semi?'半成品已入線邊庫存，批號 ':'完工已儲存，成品批號 ')+result.batch,false,
      openTrace('fg',result.batch,result.code)+(semi?'':' '+button('登錄出貨','data-ship="'+esc(result.batch)+'"')));
@@ -1788,6 +1819,7 @@ window.addEventListener('storage',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target, f=el.form;
+ if(f?.id==='jobFilters'&&el.type!=='search') return refreshJobResults(f);
  if(el.id==='showPassword') {
   for(const control of f.querySelectorAll('[name="password"],[name="repeat"]')) control.type=el.checked?'text':'password';
  }
@@ -1844,6 +1876,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
+ if(el.form?.id==='jobFilters'&&el.type==='search') return refreshJobResults(el.form);
  if(el.form?.id==='countForm') {
   countPreview=null;$('countReview').innerHTML='';
   if('count' in el.dataset) {
@@ -1869,6 +1902,7 @@ document.addEventListener('submit',async event=>{
  const form=event.target;
  event.preventDefault();
  if(busy) return;
+ if(form.id==='jobFilters') return refreshJobResults(form);
  if(form.id==='loginForm') {
   busy=true;
   const submitButton=form.querySelector('button');
