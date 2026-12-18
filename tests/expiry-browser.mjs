@@ -58,6 +58,52 @@ async function scenario() {
  } finally {
   localStorage.removeItem(ACCOUNT_KEY);
  }
+ // Use a private normal-mode fixture and advance the clock without waiting a production minute.
+ const realNow=Date.now;
+ try {
+  let now=Date.parse('2026-12-09T01:00:00Z');
+  Date.now=()=>now;
+  localStorage.setItem(KEY,JSON.stringify(seed(now)));
+  nav('items');click('[data-item="FG-001"]');
+  set('itemForm','minutes','1');await submit('itemForm');
+  nav('plan');
+  check($('workForm').elements.minutes.value==='1','帶入品項標準加工時間');
+  set('planForm','qty','3');
+  await submit('workForm');
+  check($('workPreview').textContent.includes('預留批次')&&document.documentElement.scrollWidth===document.documentElement.clientWidth,'排程預覽完整且無水平溢出');
+  click('[data-reserve-work]');await wait();
+  const workId=data.schedules[0].id;
+  const workAction=async action=>{click('[data-work-action="'+action+'"]');await wait();};
+  check($('page').textContent.includes(workId)&&readNormal().schedules.length===1,'排程已預留並保存');
+  nav('plan');click('[data-work-tab="plan"]');
+  check($('planResult').textContent.includes('還缺'),'其他試算排除預留量');
+  nav('board');click('[data-work-tab="list"]');
+  await workAction('開工');
+  const picked=data.schedules[0].picks[0].key;
+  const balance=()=>data.lots.find(l=>l.key===picked).lines.A;
+  const after=balance();
+  check(data.schedules[0].state==='running'&&document.querySelector('progress'),'看板進入排程、開工扣料及倒數');
+  now+=30000;await workAction('暫停');
+  now+=60000;tickWork();
+  check(document.querySelector('progress').value===50,'暫停時凍結加工進度');
+  await workAction('恢復');
+  now+=30000;
+  nav('home');nav('plan');click('[data-work-tab="list"]');
+  check($('page').textContent.includes('待確認完工')&&document.documentElement.scrollWidth===document.documentElement.clientWidth,'重讀已保存排程仍需確認，手機無水平溢出');
+  await workAction('確認完工');
+  check(page==='jobs'&&data.jobs.at(-1).order===workId&&after===balance()&&$('page').textContent.includes('製造排程與加工歷程'),'確認工單只入庫一次且保留加工歷程');
+  click('#message [data-trace]');
+  check($('traceSelected').textContent.includes(workId),'批號追溯可見原排程工單');
+  nav('plan');set('planForm','code','SF-RICE');set('planForm','qty','1000');
+  await submit('workForm');click('[data-reserve-work]');await wait();
+  const cancel=document.querySelector('.cancel-work');
+  cancel.elements.reason.value='改單';cancel.requestSubmit();await wait();
+  check(data.schedules.at(-1).state==='cancelled'&&reservations(data,'A').size===0,'取消半成品工單解除預留');
+ } finally {
+  Date.now=realNow;
+  if(before===null) localStorage.removeItem(KEY);else localStorage.setItem(KEY,before);
+  sync();
+ }
  click('[data-mode]');
  nav('jobs');
  const jobRows=()=>document.querySelectorAll('#jobResults > details');
@@ -86,6 +132,11 @@ async function scenario() {
  click('#jobResults summary');
  click('#jobResults [data-ship]');
  check(shipBatch===batchB.batch&&page==='ship','篩選後展開明細並帶入正確批次出貨');
+ nav('home');
+ click('[data-demo-work]');
+ check($('workForm').elements.minutes.value==='1'&&$('planForm').elements.qty.value==='3','首頁可帶入一分鐘排程演練');
+ await submit('workForm');
+ check(!!document.querySelector('[data-reserve-work]'),'排程演練有足夠原料可預留');
  nav('home');
  click('[data-demo-plan]');
  check($('planForm').elements.code.value==='FG-001'&&$('planForm').elements.qty.value==='100','範例首頁可直接開始 100 盒試算');

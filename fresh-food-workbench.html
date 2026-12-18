@@ -22,6 +22,9 @@
 #loginForm{display:grid;gap:14px}
 #loginError:empty{display:none}
 .modebox{flex-wrap:wrap;overflow-wrap:anywhere}
+.work-card progress{display:block;accent-color:#217653;width:100%;height:18px;margin:10px 0}
+.work-card h2{margin:10px 0 0}.work-card details:last-child{margin-bottom:0}
+.work-card [data-clock]{font-variant-numeric:tabular-nums}
 </style>
 <main id="login"></main>
 <div class="layout" id="workbench" hidden>
@@ -371,12 +374,114 @@ function seed(now=Date.now()) {
 function item(db,code) { return db.items.find(i=>i.code===code); }
 function amount(db,code,n) { return num(n)+' '+(item(db,code)?.unit || ''); }
 function label(db,code) { return (item(db,code)?.name || code)+' · '+code; }
+const activeWork=w=>w.state==='running'||w.state==='paused';
+const openWork=w=>w.state==='planned'||activeWork(w);
+const workEnd=w=>w.plannedAt+w.minutes*MINUTE;
+const workDue=w=>w.startedAt+w.minutes*MINUTE+w.pausedMs;
+const workExpiry=(w,time)=>shiftDate(taiDate(time),w.shelfDays-1);
+const processMinutes=i=>i?.minutes??(i?.code==='SF-RICE'?30:i?.code==='SF-CURRY'?45:60);
+function durationMinutes(value) {
+ const minutes=integer(value,'加工分鐘');
+ assert(minutes<=10080,'加工時間最多 7 天（10,080 分鐘）。');
+ return minutes;
+}
+function workStatus(w,now=Date.now()) {
+ if(w.state==='completed') return '已完工';
+ if(w.state==='cancelled') return w.startedAt!=null?'已取消 · 在製品報廢':'已取消';
+ if(w.state==='planned') return '已排程';
+ if(w.state==='paused') return '暫停中';
+ return now<workDue(w)?'生產中':now>=workDue(w)+15*MINUTE?'逾時未確認':'待確認完工';
+}
+function reservations(db,line) {
+ const held=new Map();
+ for(const w of db.schedules||[]) if(w.line===line&&w.state==='planned')
+  for(const p of w.picks) held.set(p.key,add(held.get(p.key)||0,p.qty));
+ return held;
+}
+function workPlan(db,args,time) {
+ const {code,line,qty,plannedAt}=args;
+ const minutes=durationMinutes(args.minutes);
+ assert(Number.isFinite(plannedAt)&&plannedAt>=Math.floor(time/MINUTE)*MINUTE,'預計開始時間已過，請更新為現在或之後的時間。');
+ const end=plannedAt+minutes*MINUTE;
+ assert(validDate(taiMinute(end).split('T')[0]),'預計完工日期超出範圍。');
+ for(const w of db.schedules||[]) {
+  if(!openWork(w)||w.line!==line) continue;
+  const start=w.startedAt??w.plannedAt;
+  const until=w.state==='planned'?workEnd(w):w.state==='paused'?Infinity:Math.max(time,workDue(w));
+  assert(end<=start||plannedAt>=until,'與 '+w.id+' 的加工時間重疊或產線尚在暫停，請調整時間或產線。');
+ }
+ const calc=calculate(db,{code,line,qty},taiDate(plannedAt));
+ assert(!calc.shortages,'預計開工日可分配庫存不足，請核對效期、預留量及缺料。');
+ const i=item(db,code);
+ return {code,line,qty,minutes,plannedAt,picks:calc.picks,shelfDays:i.shelfDays||1,
+  lineName:productionLine(db,line).name,recipe:JSON.stringify([i.output,i.children])};
+}
+function reserveWork(db,args,before,actor,time=Date.now()) {
+ const operator=args.operator.trim();
+ assert(operator,'請填寫生產負責人。');
+ const draft=workPlan(db,args,time);
+ assert(JSON.stringify(draft)===JSON.stringify(before),'用料、品項或排程已變動，請重新預覽預留批次。');
+ const schedules=db.schedules??=[];
+ const id=sequence(schedules,'id','WO-'+taiDate(time).replaceAll('-',''));
+ const w={...draft,id,operator,state:'planned',pausedMs:0,events:[{action:'排程',time,actor}]};
+ schedules.push(w);
+ return w;
+}
+function takeMaterials(db,line,picks,time) {
+ const held=reservations(db,line);
+ const actual=picks.map(p=>{
+  const lot=db.lots.find(l=>l.key===p.key);
+  assert(lot&&usable(lot,taiDate(time))&&lineQty(lot,line)-(held.get(p.key)||0)>=p.qty,
+   '扣料批次餘量或效期已變更，請重新核對。');
+  return {...p,receipts:db.receipts.filter(r=>r.key===lot.key).map(r=>r.id)};
+ });
+ for(const p of actual) db.lots.find(l=>l.key===p.key).lines[line]-=p.qty;
+ return actual;
+}
+function changeWork(db,id,action,version,actor,reason='',time=Date.now()) {
+ const w=db.schedules?.find(s=>s.id===id);
+ assert(w&&openWork(w)&&w.events.length===version,'工單已更新或結案，請重新整理排程。');
+ assert(time>=w.events.at(-1).time,'系統時間早於上次作業，請核對裝置時間。');
+ let job;
+ if(action==='開工') {
+  assert(w.state==='planned'&&time>=w.plannedAt,'尚未到預計開工時間。');
+  assertMasterActive('productionLines',productionLine(db,w.line));
+  const i=item(db,w.code);
+  assert(JSON.stringify([i.output,i.children])===w.recipe,'配方已變更，請取消後重新排程。');
+  assert(!db.schedules.some(x=>x.line===w.line&&activeWork(x)),'同線工單尚未結案，請先完成或取消。');
+  const actualMinute=Math.floor(time/MINUTE)*MINUTE;
+  assert(!db.schedules.some(x=>x!==w&&x.line===w.line&&x.state==='planned'&&x.plannedAt<actualMinute+w.minutes*MINUTE&&workEnd(x)>time),
+   '實際開工將與其他排程重疊，請先調整排程。');
+  // Exclude only this order's reservation when validating the actual deduction.
+  const stock={...db,schedules:db.schedules.filter(x=>x!==w)};
+  w.picks=takeMaterials(stock,w.line,w.picks,time);
+  w.startedAt=time;w.state='running';
+ } else if(action==='暫停') {
+  assert(w.state==='running'&&time<workDue(w),'加工已到時或尚未開始，不能暫停。');
+  w.pausedAt=time;w.state='paused';
+ } else if(action==='恢復') {
+  assert(w.state==='paused','工單並未暫停。');
+  w.pausedMs+=time-w.pausedAt;delete w.pausedAt;w.state='running';
+ } else if(action==='取消') {
+  assert(reason.trim(),'請填寫取消原因。');
+  w.state='cancelled';w.cancelledAt=time;
+ } else if(action==='確認完工') {
+  assertMasterActive('productionLines',productionLine(db,w.line));
+  assert(w.state==='running'&&time>=workDue(w),'加工時間未滿或仍在暫停，無法確認完工。');
+  job=recordOutput(db,{...w,expiry:workExpiry(w,time)},w.picks,time,null,w.id);
+  w.state='completed';w.batch=job.batch;w.completedAt=time;
+ } else throw Error('未知排程操作。');
+ w.events.push({action,time,actor,reason:reason.trim()});
+ return job||w;
+}
 function calculate(db,args,today=taiDate()) {
  const {code,line,qty}=args;
  assert(['成品','半成品'].includes(item(db,code)?.type),'請選擇成品或半成品。');
  assertMasterActive('productionLines',productionLine(db,line));
  const semi=item(db,code).type==='半成品';
  const outputUnits=semi?units(qty):integer(qty,'生產量');
+ const held=reservations(db,line);
+ const free=lot=>lineQty(lot,line)-(held.get(lot.key)||0);
  const totals=new Map();
  // Decimal BOM arithmetic uses rational numbers so an exact boundary never rounds up twice.
  const gcd=(a,b)=>b===0n?a:gcd(b,a%b);
@@ -406,12 +511,12 @@ function calculate(db,args,today=taiDate()) {
   const packaging=item(db,code).type==='包材';
   const scaled=n*BigInt(packaging?1:SCALE);
   const demand=integer(Number((scaled+d-1n)/d),'需求量');
-  const lots=db.lots.filter(l=>l.code===code && usable(l,today) && lineQty(l,line)>0).sort(ordered);
-  const stock=packaging?0:lots.reduce((sum,l)=>add(sum,lineQty(l,line)),0);
+  const lots=db.lots.filter(l=>l.code===code && usable(l,today) && free(l)>0).sort(ordered);
+  const stock=packaging?0:lots.reduce((sum,l)=>add(sum,free(l)),0);
   let remaining=demand;
   const picks=[];
   if(!packaging) for(const lot of lots) {
-   const take=Math.min(remaining,lineQty(lot,line));
+   const take=Math.min(remaining,free(lot));
    if(take) picks.push({key:lot.key,qty:take});
    remaining-=take;
   }
@@ -425,17 +530,15 @@ function finish(db,args,calc,time=Date.now(),demoBatch) {
  assertMasterActive('productionLines',productionLine(db,line));
  const today=taiDate(time);
  assert(validDate(expiry)&&expiry>=today,'效期須為完工當日或之後的有效日期。');
- const date=today.replaceAll('-','');
+ assert(!(db.schedules||[]).some(w=>w.line===line&&activeWork(w)),'產線有加工中的工單，請至製造排程確認完工。');
+ return recordOutput(db,args,takeMaterials(db,line,calc.picks,time),time,demoBatch);
+}
+function recordOutput(db,{code,line,qty,expiry},picks,time,demoBatch,order) {
+ const date=taiDate(time).replaceAll('-','');
  const semi=item(db,code).type==='半成品';
  const stockQty=semi?units(qty):0;
  const batch=demoBatch||sequence(db.jobs,'batch',code+'-'+date+'-'+line);
- const picks=calc.picks.map(pick=>{
-  const lot=db.lots.find(l=>l.key===pick.key);
-  assert(lot&&usable(lot,today)&&lineQty(lot,line)>=pick.qty,'扣料批次餘量或效期已變更。');
-  return {...pick, receipts:db.receipts.filter(r=>r.key===lot.key).map(r=>r.id)};
- });
- for(const pick of picks) db.lots.find(l=>l.key===pick.key).lines[line]-=pick.qty;
- const job={code,line,lineName:productionLine(db,line).name,qty,time,batch,expiry,order:'WO-'+batch,picks};
+ const job={code,line,lineName:productionLine(db,line).name,qty,time,batch,expiry,order:order||'WO-'+batch,picks};
  db.jobs.push(job);
  if(semi) db.lots.push({key:lotKey(code,batch,''),code,batch,vendor:'',expiry,warehouse:0,
   lines:{[line]:stockQty},source:batch});
@@ -544,13 +647,14 @@ function sync() {
 function message(text, error=false, actions='') {
  const el=$('message');
  if(!el) return;
- if(error&&$('countForm')) window.scrollTo(0,0);
+ if(error&&($('countForm')||page==='plan')) window.scrollTo(0,0);
  el.className='message'+(error?' error':'');
  el.setAttribute('role',error?'alert':'status');
  el.innerHTML=esc(text)+(actions?'<div>'+actions+'</div>':'');
 }
 function go(target) {
  if(page==='issue'&&target!=='issue') issueDraft=null;
+ if(target!=='plan') workTab=false;
  page=target; sync();
  if(target==='plan'&&!productionLine(data,plan.line)?.active) {
   plan.line=data.productionLines.find(line=>line.active)?.id||'';
@@ -739,13 +843,14 @@ function render() {
  $('crumb').textContent='作業台 / '+pages[page][0];
  const views={home,board:boardView,receive:receiveView,issue:issueView,plan:planView,ship:shipView,trace:traceView,quality:qualityView,count:qualityView,items:itemsView,masters:mastersView,jobs:jobsView};
  $('page').innerHTML=(page==='home'?'':'<h1>'+pages[page][0]+'</h1>')+'<div id="message" class="message" aria-live="polite"></div>'+views[page]();
+ if(page==='plan'&&!workTab) resetWorkPreview();
  if(normalError&&!demonstration) message('無法讀取一般模式資料。'+normalError,true);
 }
 function home() {
  const tile=(key,desc,foot)=>'<button type="button" class="tile" data-go="'+key+'"><span class="icon" aria-hidden="true">'+pages[key][1]+'</span><strong>'+pages[key][0]+'</strong><small>'+desc+'</small><span class="arrow">'+foot+'</span></button>';
  return '<section class="hero"><div class="eyebrow">鮮食生產管理</div><h1>鮮食工廠作業台</h1><p>從原料進廠到門市收貨，掌握雞肉咖哩飯每一批的庫存與流向。</p>'+button('基本資料管理','data-go="masters"','primary')+'</section>'+
  (demonstration?demoGuide():'')+
- '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','展開配方、補料及完工扣料','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
+ '<section class="section"><div class="row spread"><h2>日常作業</h2>'+button('開啟營運看板','data-go="board"','primary')+'</div><div class="grid">'+tile('receive','登錄原料與包材批次、供應商及效期','開始收貨 →')+tile('issue','依效期將原料或包材備至指定產線','開始領料 →')+tile('plan','試算用料、製造排程與完工確認','開啟試算 →')+tile('ship','按批次登錄門市出貨',data.jobs.filter(j=>available(data,j)>0).length+' 批可出貨 →')+'</div></section>'+
  '<section class="section"><h2>庫存與追溯</h2><div class="grid support">'+tile('quality','依庫位查詢帳面量、可用量、效期及異動','查庫存 →')+tile('count','依庫位及批號核對實盤量與帳面量','開始盤點 →')+tile('trace','查成品／半成品來源或原料流向','查詢 →')+tile('items','維護品項與多階 BOM','管理 →')+'</div></section>';
 }
 function demoGuide() {
@@ -764,6 +869,7 @@ function demoGuide() {
   '<div class="row">'+
   button('七日看板與待辦','data-board-section="overview"')+
   button('試算 100 盒的用料','data-demo-plan')+
+  button('演練製造排程 · 3 盒／1 分鐘','data-demo-work','primary')+
   button('查過期庫存','data-inventory-preset="alerts"')+
   button('前往盤點','data-go="count"')+
   button('查成品來源 DEMO-FG-001','data-trace="fg" data-batch="DEMO-FG-001"')+
@@ -780,7 +886,7 @@ function boardView() {
 function boardOverview() {
  return '<div class="row spread board-toolbar">'+
  field('統計期間',select('period',options([['today','今天'],['week','近 7 天'],['all','全部紀錄']],boardPeriod),'id="boardPeriod"'))+
- button('重新整理','data-refresh-board')+'</div><div id="boardResults">'+boardResults()+'</div>';
+ button('重新整理','data-refresh-board')+'</div><div id="boardResults">'+workBoard()+boardResults()+'</div>';
 }
 function boardActions(pending,positions,now) {
  const today=taiDate(now), limit=shiftDate(today,7);
@@ -980,6 +1086,7 @@ function dispose(db,target,entry,time=Date.now()) {
  assert(action==='報廢'||(action==='退貨'&&['WH','PK'].includes(row.location)),'此庫位不支援此處置方式。');
  const count=row.scale===1?integer(qty,'處置量'):units(qty);
  assert(count<=row.balance,'此庫位目前最多可處置 '+amount(db,row.code,row.balance/row.scale)+'。');
+ assert(row.balance-count>=(reservations(db,row.location).get(row.key)||0),'此批仍有工單預留，請先取消相關排程。');
  const id=sequence(db.disposals,'id','DSP-'+taiDate(time).replaceAll('-',''));
  if(row.location!=='FG') {
   const lot=db.lots.find(l=>l.key===row.key);
@@ -1019,7 +1126,10 @@ function inventoryHistory(row) {
    const job=data.jobs.find(j=>j.batch===row.source&&j.line===row.location);
    if(job) addMove(job.time,'半成品完工入庫',units(job.qty),job.order);
   }
-  for(const job of data.jobs.filter(j=>j.line===row.location)) {
+  for(const w of data.schedules||[]) if(w.line===row.location&&w.startedAt!=null) {
+   for(const p of w.picks.filter(p=>p.key===row.key)) addMove(w.startedAt,'開工扣料',-p.qty,w.id);
+  }
+  for(const job of data.jobs.filter(j=>j.line===row.location&&!(data.schedules||[]).some(w=>w.batch===j.batch))) {
    for(const pick of job.picks.filter(p=>p.key===row.key)) addMove(job.time,'完工扣料',-pick.qty,job.batch);
   }
  }
@@ -1073,6 +1183,7 @@ function postCount(db,{operator,reason,lines},time=Date.now()) {
   current.delete(id);
   assert(row&&row.balance===entry.balance&&row.scale===entry.scale,stockLocation(entry.location)+' '+lotName(entry)+' 帳面量已變動或重複，請返回庫存管理重新盤點。');
   const actual=add(0,entry.actual),delta=actual-row.balance;
+  assert(actual>=(reservations(db,row.location).get(row.key)||0),'實盤量低於工單預留量，請先取消相關排程再盤點。');
   assert(!delta||reason.trim(),'有盤盈或盤虧，請填寫差異原因。');
   const {location,key,batch,code,vendor,balance,scale}=row;
   return {location,key,batch,code,vendor,balance,scale,actual,delta};
@@ -1103,10 +1214,11 @@ function qualityRows() {
  const rows=filteredPositions(),today=taiDate();
  return (rows.length?button('開始盤點','data-count-start','primary'):panel(inventoryPositions(data,true).length?'沒有符合條件的庫存，請調整篩選或選擇「包含零餘量」。':'尚無批次可盤點，請先登錄收貨或開啟完整範例。'+button('原料收貨','data-go="receive"')))+'<p class="muted" role="status">符合條件的批次庫位 '+num(rows.length)+' 筆</p>'+
  table(['品項與批號','品項類別','庫位','效期','狀態','帳面量','可用量','作業'],rows.map(r=>{
+  const held=reservations(data,r.location).get(r.key)||0;
   const trace=openTrace(r.location==='FG'||r.source?'fg':'rm',r.batch,r.code,r.key);
   const action=r.balance>0&&(!r.expiry||r.expiry<today)?button(!r.expiry?'補登效期':'登錄處置','data-quality-target="'+esc(positionId(r))+'"'):'';
   return [esc(label(data,r.code))+'<br>'+esc(r.batch)+(r.vendor?'<br><span class="muted">'+esc(r.vendor)+'</span>':''),esc(r.type),esc(stockLocation(r.location)),esc(r.expiry||dash),
-   esc(r.status),qtyText(r.code,r.balance/r.scale),qtyText(r.code,usable(r,today)?r.balance/r.scale:0),'<div class="row">'+trace+button('查看異動','data-inventory-history="'+esc(positionId(r))+'"')+action+'</div>'];
+   esc(r.status),qtyText(r.code,r.balance/r.scale),qtyText(r.code,usable(r,today)?(r.balance-held)/r.scale:0)+(held?'<br>已預留 '+qtyText(r.code,held/r.scale):''),'<div class="row">'+trace+button('查看異動','data-inventory-history="'+esc(positionId(r))+'"')+action+'</div>'];
  }));
 }
 const INVENTORY_PRESETS=[['all','全部庫位','',''],['materials','原料庫／包材庫','materials',''],
@@ -1237,13 +1349,125 @@ function issueView() {
  lotLookup('issues','領料紀錄','搜尋領料單號、產線、品名、品號、批號或供應商');
 }
 function productionExpiry(code) {return shiftDate(taiDate(),(item(data,code)?.shelfDays||1)-1);}
+const workActor=()=>demonstration?'範例操作員':signedInUser;
+let workPreview=null,workTab=false;
+function workForm() {
+ return panel('<h2>建立製造排程</h2><form id="workForm" novalidate><div class="fields">'+
+  field('預計開始（台灣時間）',input('start',taiMinute(Date.now()),'type="datetime-local"'))+
+  field('加工時間（分鐘）',input('minutes',processMinutes(item(data,plan.code)),'type="number" min="1" max="10080"'))+
+  field('生產負責人',input('operator',workActor(),'maxlength="60"'))+
+  '</div><p id="workHint" class="muted"></p><div class="row">'+button('設為現在','data-now')+submit('預覽製造排程')+
+  '</div><div id="workPreview"></div></form>');
+}
+function readWork(form) {
+ const {code,line,qty}=planArgs();
+ return {code,line,qty,plannedAt:parseTaipeiTime(form.elements.start.value,'預計開始時間'),
+  minutes:durationMinutes(form.elements.minutes.value),operator:form.elements.operator.value.trim()};
+}
+function resetWorkPreview() {
+ workPreview=null;
+ const f=$('workForm');
+ if(!f) return;
+ $('workPreview').innerHTML='';
+ try {
+  const w=readWork(f);
+  $('workHint').textContent='預計完工 '+stamp(workEnd(w))+' · 排程效期依實際完工日與保存天數自動計算。';
+ } catch(e) { $('workHint').textContent=e.message; }
+}
+function workLog(w) {
+ return '<p>負責人 '+esc(w.operator)+' · 預計 '+esc(stamp(w.plannedAt))+' 至 '+esc(stamp(workEnd(w)))+
+  ' · 加工 '+w.minutes+' 分鐘</p>'+table(['作業時間','操作','登錄人','說明'],w.events.map(e=>
+   [esc(stamp(e.time)),esc(e.action),esc(e.actor),esc(e.reason||dash)]));
+}
+function workControls(w,now) {
+ const cmd=(action,style='',attrs='')=>button(action,'data-work-action="'+action+'" '+attrs,style);
+ if(w.state==='planned') return cmd('開工','primary',now<w.plannedAt?'disabled':'');
+ if(w.state==='paused') return cmd('恢復','primary');
+ return now<workDue(w)?cmd('暫停'):cmd('確認完工','primary');
+}
+function workClock(w,now) {
+ if(w.state==='planned') return now<w.plannedAt?'等待預計開始時間':'可開工 · 開工時扣除預留用料';
+ const at=w.pausedAt??now;
+ const left=Math.max(0,Math.ceil((workDue(w)-at)/1000));
+ const ratio=Math.max(0,Math.min(100,Math.floor(100*(at-w.startedAt-w.pausedMs)/(w.minutes*MINUTE))));
+ const timer=[Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(n=>String(n).padStart(2,'0')).join(':');
+ const hint=w.state==='paused'?'已暫停，恢復後更新預計完成時間':left?'預計完成 '+stamp(workDue(w)):
+  '請確認實際產量與品質合格後入庫 · 效期 '+workExpiry(w,now);
+ return '<progress aria-label="加工時間進度" value="'+ratio+'" max="100"></progress><div class="row spread"><strong>'+
+  ratio+'% · 剩餘 '+timer+'</strong><span>'+esc(hint)+'</span></div>';
+}
+function workCard(w,now) {
+ const planned=w.state==='planned';
+ return '<section class="panel work-card" data-work-id="'+esc(w.id)+'" data-version="'+w.events.length+'">'+
+  '<div class="row spread"><strong>'+esc(w.id)+' · '+esc(lineLabelAtTransaction(w))+'</strong><span class="pill" data-status>'+workStatus(w,now)+'</span></div>'+
+  '<h2>'+esc(label(data,w.code))+' · '+qtyText(w.code,w.qty)+'</h2><p>'+esc(w.operator)+' · 預計 '+esc(stamp(w.plannedAt))+' 至 '+esc(stamp(workEnd(w)))+
+  (planned?'':' · 實際開工 '+esc(stamp(w.startedAt)))+' · '+w.minutes+' 分鐘</p>'+
+  '<div data-clock>'+workClock(w,now)+'</div><p data-controls>'+workControls(w,now)+'</p>'+
+  details((planned?'預留':'已投入')+'批次與操作紀錄',allocationRows(w.picks)+workLog(w))+
+  details('取消工單', '<form class="cancel-work">'+field('取消原因',input('reason','','required maxlength="200"'))+
+   (planned?'<p>取消後會解除預留。</p>':'<p class="short">僅適用於全批在製品報廢。已投料不退庫，不能復原。</p>')+
+   submit(planned?'取消並解除預留':'確認全批報廢並取消')+'</form>')+'</section>';
+}
+function workList() {
+ const orders=data.schedules||[],now=Date.now();
+ const pending=orders.filter(openWork).sort((a,b)=>a.plannedAt-b.plannedAt);
+ const closed=orders.filter(w=>!openWork(w)).reverse();
+ return '<div class="row spread"><h2>待辦工單 · '+pending.length+'</h2>'+button('重新整理','data-work-tab="list"')+'</div>'+
+  '<p class="muted">開工後依實際加工時間倒數。到時需人工確認，超過 15 分鐘標示逾時。暫停或延遲時，後續同線工單須等前單結案才能開工。</p>'+
+  (pending.map(w=>workCard(w,now)).join('')||panel('目前沒有待辦工單。'+button('前往試算建立排程','data-work-tab="plan"'))) +
+  details('已結案工單 · '+closed.length,closed.map(w=>details(w.id+' · '+label(data,w.code)+' · '+workStatus(w),
+   '<p>'+esc(lineLabelAtTransaction(w))+' · '+qtyText(w.code,w.qty)+'</p>'+workLog(w)+allocationRows(w.picks)+
+   (w.batch?esc(w.batch)+' '+openTrace('fg',w.batch,w.code):''))).join('')||'尚無結案紀錄。');
+}
+function workBoard() {
+ const pending=(data.schedules||[]).filter(openWork);
+ return pending.length?panel('<div class="row spread"><h2>製造排程 · '+pending.length+' 張待辦</h2>'+
+  button('管理排程','data-work-tab="list"')+'</div>'+table(['工單','產線','生產品項','狀態','預計完成'],pending.map(w=>[
+  esc(w.id),esc(lineLabelAtTransaction(w)),esc(label(data,w.code))+' · '+qtyText(w.code,w.qty),esc(workStatus(w)),
+  w.state==='paused'?dash:esc(stamp(w.state==='planned'?workEnd(w):workDue(w)))]))):'';
+}
+function tickWork() {
+ if(page!=='plan') return;
+ if(!workTab) {
+  const start=$('workForm')?.elements.start;
+  if(start&&!start.dataset.custom&&!workPreview&&document.activeElement!==start&&start.value!==taiMinute(Date.now())) {
+   start.value=taiMinute(Date.now());resetWorkPreview();
+  }
+  return;
+ }
+ const now=Date.now();
+ for(const card of document.querySelectorAll('[data-work-id]')) {
+  const w=data.schedules.find(x=>x.id===card.dataset.workId);
+  if(!w||!openWork(w)) continue;
+  const status=card.querySelector('[data-status]'),clock=card.querySelector('[data-clock]');
+  const controls=card.querySelector('[data-controls]'),html=workControls(w,now);
+  if(status.textContent!==workStatus(w,now)) status.textContent=workStatus(w,now);
+  if(clock.innerHTML!==workClock(w,now)) clock.innerHTML=workClock(w,now);
+  if(controls.dataset.html!==html) {controls.innerHTML=html;controls.dataset.html=html;}
+ }
+}
+async function handleWork(el,action,reason='') {
+ const card=el.closest('[data-work-id]');
+ const result=await commit(db=>changeWork(db,card.dataset.workId,action,Number(card.dataset.version),workActor(),reason));
+ if(action==='確認完工') return showCompleted(result);
+ render();message(result.id+' · '+workStatus(result));window.scrollTo(0,0);
+}
+function showCompleted(result) {
+ workTab=false;preview=null;jobFilters={};jobBatch=result.batch;page='jobs';render();window.scrollTo(0,0);
+ const semi=item(data,result.code).type==='半成品';
+ message((semi?'半成品已入線邊庫存，批號 ':'完工已儲存，成品批號 ')+result.batch,false,
+  openTrace('fg',result.batch,result.code)+(semi?'':' '+button('登錄出貨','data-ship="'+esc(result.batch)+'"')));
+}
 function planView() {
- return panel(form('planForm',
+ const tabs='<div class="row board-toolbar">'+button('用料試算','data-work-tab="plan"',workTab?'':'primary')+
+  button('製造排程 · '+(data.schedules||[]).filter(openWork).length,'data-work-tab="list"',workTab?'primary':'')+'</div>';
+ if(workTab) return tabs+workList();
+ return tabs+panel(form('planForm',
   field('生產品項',select('code',options(data.items.filter(i=>['成品','半成品'].includes(i.type)).map(i=>[i.code,i.type+' · '+i.name+' · '+i.code]),plan.code),'required'))+
   field('產線',select('line',lines(plan.line)))+
   field('生產量',input('qty',plan.qty,'inputmode="decimal" required'))+
-  field('效期',input('expiry',plan.expiry??productionExpiry(plan.code),'type="date" required')),'試算用料'))+masterShortcut('productionLines')+
- '<div id="planResult">'+planResult()+'</div>';
+  field('直接完工效期',input('expiry',plan.expiry??productionExpiry(plan.code),'type="date" required')),'試算用料'))+masterShortcut('productionLines')+
+ workForm()+'<div id="planResult">'+planResult()+'</div>';
 }
 function planArgs() {return {code:plan.code,line:plan.line,qty:item(data,plan.code)?.type==='半成品'?units(plan.qty)/SCALE:integer(plan.qty,'生產量'),expiry:plan.expiry??productionExpiry(plan.code)};}
 function allocationRows(picks) {
@@ -1269,7 +1493,7 @@ function planResult() {
   return [esc(label(data,r.code)),qtyText(r.code,r.demand/scale),r.packaging?'參考':qtyText(r.code,r.stock/scale),r.packaging?dash:qtyText(r.code,r.gap/scale),
    r.gap?(item(data,r.code).type==='半成品'?button('製作半成品','data-make-semi="'+esc(r.code)+'" data-gap="'+r.gap+'"'):
     button('領料','data-replenish="'+esc(r.code)+'" data-gap="'+r.gap+'"')):dash];
- }))+'<p class="muted">包材需求供備料參考。半成品以線邊批次投料。</p>'+
+ }))+'<p class="muted">有效庫存已扣除排程預留。包材僅供備料參考。已有排程請至「製造排程」開工及確認。</p>'+
  button('預覽完工扣料','data-preview '+(calc.shortages?'disabled':''),'primary')
  )+
  (preview?panel('<h2>完工扣料預覽</h2><p>'+esc(label(data,plan.code))+' · '+esc(lineLabel(data,plan.line))+' · '+qtyText(plan.code,Number(plan.qty))+'</p>'+
@@ -1364,9 +1588,10 @@ function jobAncestors(db,job,visited=new Set()) {
  })];
 }
 function jobDetail(j) {
+ const work=data.schedules?.find(w=>w.batch===j.batch);
  const semi=item(data,j.code).type==='半成品';
  const ancestors=jobAncestors(data,j);
- return jobSummary(j)+ancestors.map(source=>panel('<h3>'+esc(source===j?'耗用批次':'半成品來源 · '+source.batch)+'</h3>'+
+ return jobSummary(j)+(work?details('製造排程與加工歷程',workLog(work)):'')+ancestors.map(source=>panel('<h3>'+esc(source===j?'耗用批次':'半成品來源 · '+source.batch)+'</h3>'+
   allocationRows(source.picks)+source.picks.map(p=>{
    const lot=data.lots.find(l=>l.key===p.key);
    return lot.source?'':details('同批次相關收貨紀錄 · '+lotName(lot),receiptRows(data.receipts.filter(r=>p.receipts.includes(r.id))));
@@ -1573,6 +1798,9 @@ function rawTrace(lot) {
   ['受影響成品批數',jobs.length+' 批'],['已出貨量',sumUnits(shipments,s=>lookup.get(s.batch).code,s=>s.qty)],['收貨對象',stores.join('、')||dash]])+
  '<p>效期 '+esc(lot.expiry)+' · 原料庫 '+qtyText(lot.code,lot.warehouse/SCALE)+' · '+
  data.productionLines.map(({id})=>esc(lineLabel(data,id))+' '+qtyText(lot.code,lineQty(lot,id)/SCALE)).join(' · ')+'</p>'+
+ (data.schedules||[]).filter(w=>openWork(w)&&w.picks.some(p=>p.key===lot.key)).map(w=>
+   '<p>'+esc(w.id+' · '+workStatus(w)+' · '+lineLabelAtTransaction(w))+' · '+(w.startedAt==null?'預留':'投入')+
+    qtyText(lot.code,w.picks.find(p=>p.key===lot.key).qty/SCALE)+'</p>').join('')+
  details('按門市查看出貨',stores.map(to=>details(to,table(['出貨單號','成品批號','時間','出貨量'],shipments.filter(s=>destinationName(data,s)===to).map(s=>[
   esc(s.id),esc(s.batch),esc(stamp(shipmentDeparture(s))),qtyText(lookup.get(s.batch).code,s.qty)])))).join('')||'<p class="muted">目前沒有出貨紀錄。</p>')+
  details('按成品批次查看',jobs.map(j=>details(j.batch+' · '+lineLabelAtTransaction(j),jobSummary(j)+
@@ -1591,14 +1819,15 @@ function itemsView() {
   field('品號',input('code',i?.code,i?'readonly':'required'))+field('品名',input('name',i?.name,'required'))+
   field('類別',select('type',options(TYPES.map(t=>[t,t]),i?.type||'原料'),i?'disabled':''))+
   field('基本單位',input('unit',i?.unit,i?'readonly':'required'))+
-  (!i||['成品','半成品'].includes(i.type)?field('保存天數（含完工日）',input('shelfDays',i?.shelfDays||1,'inputmode="numeric"')):''),'儲存品項')+
+  (!i||['成品','半成品'].includes(i.type)?field('保存天數（含完工日）',input('shelfDays',i?.shelfDays||1,'inputmode="numeric"'))+
+   field('標準加工時間（分鐘）',input('minutes',processMinutes(i),'inputmode="numeric"')):''),'儲存品項')+
   (i?button('取消編輯','data-item=""'):'') )+
  (b?panel('<h2>BOM · '+esc(label(data,b.code))+'</h2><form id="bomForm" novalidate><div class="fields">'+
   field('每批標準產出量（'+esc(b.unit)+'）',input('output',b.output??'','inputmode="decimal"'))+
   '</div><div id="bomRows">'+(b.children?.length?b.children:[undefined]).map(bomRow).join('')+
   '</div><div class="row">'+button('新增子件','data-add-row')+submit('儲存 BOM')+button('取消','data-bom=""')+'</div></form>'):'')+
- panel('<h2>品項清單</h2>'+table(['品號','品名','類別','基本單位','作業'],data.items.map(i=>[
-  esc(i.code),esc(i.name),esc(i.type),esc(i.unit),'<div class="row">'+button('編輯','data-item="'+esc(i.code)+'"')+
+ panel('<h2>品項清單</h2>'+table(['品號','品名','類別','基本單位','標準加工','作業'],data.items.map(i=>[
+  esc(i.code),esc(i.name),esc(i.type),esc(i.unit),['成品','半成品'].includes(i.type)?processMinutes(i)+' 分鐘':dash,'<div class="row">'+button('編輯','data-item="'+esc(i.code)+'"')+
   (['成品','半成品'].includes(i.type)?button('維護 BOM','data-bom="'+esc(i.code)+'"'): '')+'</div>'
  ])));
 }
@@ -1654,6 +1883,14 @@ document.addEventListener('click',async event=>{
  const d=el.dataset;
  try {
 
+  if('workTab' in d) {workTab=d.workTab==='list';preview=null;go('plan');return;}
+  if('now' in d) {delete $('workForm').elements.start.dataset.custom;$('workForm').elements.start.value=taiMinute(Date.now());resetWorkPreview();return;}
+  if('reserveWork' in d) {
+   const args=readWork($('workForm'));
+   const w=await commit(db=>reserveWork(db,args,workPreview,workActor()));
+   workTab=true;preview=null;render();message(w.id+' 已排程並預留用料。');window.scrollTo(0,0);return;
+  }
+  if('workAction' in d) {await handleWork(el,d.workAction);return;}
   if('clearJobs' in d) {jobFilters={};render();$('jobFilters').elements.query.focus();return;}
   if('addArrivalRule' in d) {
    $('masterArrivalRules').insertAdjacentHTML('beforeend',arrivalRuleFields({},masterKind==='customers'));
@@ -1667,6 +1904,8 @@ document.addEventListener('click',async event=>{
   if('masterEdit' in d) {editingMaster=d.masterEdit;go('masters');return;}
   if('masterToggle' in d) {
    const record=await commit(db=>{
+    if(masterKind==='productionLines'&&productionLine(db,d.masterToggle)?.active)
+     assert(!(db.schedules||[]).some(w=>openWork(w)&&w.line===d.masterToggle),'產線仍有待辦工單，請先結案或取消。');
     const record=db[masterKind].find(r=>r.id===d.masterToggle);
     assert(record,'找不到此主檔。');
     record.active=d.masterActive==='true';
@@ -1707,6 +1946,12 @@ document.addEventListener('click',async event=>{
   }
   if('refreshAnomalies' in d) refreshBoard();
   if('boardLine' in d) openInventory(d.boardLine);
+  if('demoWork' in d&&demonstration) {
+   plan={code:'FG-001',line:'A',qty:'3',only:false};preview=null;go('plan');
+   $('workForm').elements.minutes.value='1';resetWorkPreview();
+   message('演練用時 1 分鐘。請預覽排程、建立並預留，再按「開工」。倒數結束後按「確認完工」。');
+   return;
+  }
   if('demoPlan' in d) {
    plan={code:'FG-001',line:'A',qty:'100',only:false};preview=null;go('plan');
   }
@@ -1795,10 +2040,7 @@ document.addEventListener('click',async event=>{
     showPlanResult();
     message(result.calc.shortages?'指定產線有效庫存不足，這次完工未過帳。':'扣料分配已更新，請確認新分配後再儲存。',true);
    } else {
-    preview=null; jobFilters={}; jobBatch=result.batch; page='jobs';render();window.scrollTo(0,0);
-    const semi=item(data,result.code).type==='半成品';
-    message((semi?'半成品已入線邊庫存，批號 ':'完工已儲存，成品批號 ')+result.batch,false,
-     openTrace('fg',result.batch,result.code)+(semi?'':' '+button('登錄出貨','data-ship="'+esc(result.batch)+'"')));
+    showCompleted(result);
    }
   }
   if('csv' in d) exportCsv();
@@ -1811,10 +2053,14 @@ document.addEventListener('click',async event=>{
 function refreshBoard() {
  sync();
  if(boardSection==='anomalies') $('boardAnomalies').innerHTML=anomalyView();
- else $('boardResults').innerHTML=boardResults();
+ else $('boardResults').innerHTML=workBoard()+boardResults();
  message(normalError?'無法讀取一般模式資料。'+normalError:'',Boolean(normalError));
 }
 window.addEventListener('storage',e=>{
+ if(page==='plan'&&!demonstration&&(e.key===KEY||e.key===null)) {
+  if(workTab&&!document.querySelector('.cancel-work input:focus')) {sync();render();}
+  else message('其他分頁已更新資料，請重新核對庫存與工單。',true);
+ }
  if(page==='board'&&!demonstration&&(e.key===KEY||e.key===null)) refreshBoard();
 });
 document.addEventListener('change',e=>{
@@ -1889,9 +2135,16 @@ document.addEventListener('input',e=>{
   const kind=el.dataset.lotFilter;
   $(kind+'Lookup').innerHTML=lotLookupRows(kind,el.value);
  }
+ if(el.form?.id==='workForm') {
+  if(el.name==='start') el.dataset.custom='yes';
+  resetWorkPreview();
+ }
  if(el.form?.id==='planForm') {
-  if(el.name==='code') el.form.elements.expiry.value=productionExpiry(el.value);
-  setPlan(el.form);showPlanResult();message('');
+  if(el.name==='code') {
+   el.form.elements.expiry.value=productionExpiry(el.value);
+   $('workForm').elements.minutes.value=processMinutes(item(data,el.value));
+  }
+  setPlan(el.form);resetWorkPreview();showPlanResult();message('');
  }
  if(el.form?.id==='shipForm'&&el.name==='qty') $('shipMetrics').innerHTML=shipMetrics(data.jobs.find(j=>j.batch===shipBatch),el.value);
  if(el.id==='anomalyKeyword') {anomalyFilter.keyword=el.value.trim();refreshAnomalyRows();}
@@ -1902,6 +2155,10 @@ document.addEventListener('submit',async event=>{
  const form=event.target;
  event.preventDefault();
  if(busy) return;
+ if(form.classList.contains('cancel-work')) {
+  try {await handleWork(form,'取消',form.elements.reason.value);} catch(e) {message(e.message,true);}
+  return;
+ }
  if(form.id==='jobFilters') return refreshJobResults(form);
  if(form.id==='loginForm') {
   busy=true;
@@ -1978,6 +2235,15 @@ document.addEventListener('submit',async event=>{
     else {refreshIssueChoices(form);refreshLotLookups();}
     message('領料已入帳 · '+lineLabelAtTransaction(record)+' · 領料單號 '+record.id);break;
    }
+   case 'workForm': {
+    setPlan($('planForm'));sync();resetWorkPreview();showPlanResult();
+    const args=readWork(form);
+    assert(args.operator,'請填寫生產負責人。');
+    const w=workPlan(data,args,Date.now());workPreview=w;
+    $('workPreview').innerHTML='<h3>預留批次 · '+esc(label(data,w.code))+' · '+esc(lineLabelAtTransaction(w))+' · '+qtyText(w.code,w.qty)+'</h3>'+
+     allocationRows(w.picks)+button('建立排程並預留','data-reserve-work','primary');
+    message('');break;
+   }
    case 'planForm':
     setPlan(form);sync();calculate(data,planArgs());showPlanResult();message('');break;
    case 'shipForm': {
@@ -2003,15 +2269,16 @@ document.addEventListener('submit',async event=>{
     const code=val('code'),name=val('name'),type=val('type'),unit=val('unit');
     assert(code&&name&&unit,'請填寫品號、品名和基本單位。');
     const production=['成品','半成品'].includes(editing?item(data,code)?.type:type);
+    const minutes=production?durationMinutes(val('minutes')):0;
     const shelfDays=production?integer(val('shelfDays'),'保存天數'):1;
     assert(shelfDays<=3650,'保存天數最多為 3,650 天。');
     await commit(db=>{
      const existing=item(db,code);
-     if(editing) {assert(existing&&editing===code,'找不到正在編輯的品項。');existing.name=name;if(production) existing.shelfDays=shelfDays;}
+     if(editing) {assert(existing&&editing===code,'找不到正在編輯的品項。');existing.name=name;if(production) Object.assign(existing,{shelfDays,minutes});}
      else {
       assert(!db.items.some(i=>fold(i.code)===fold(code)),'品號已存在。');
       assert(TYPES.includes(type),'請選擇有效品項類別。');
-      db.items.push({code,name,type,unit,...(production?{shelfDays}:{})});
+      db.items.push({code,name,type,unit,...(production?{shelfDays,minutes}:{})});
      }
     });
     editing='';render();message('品項已儲存 · '+code);break;
@@ -2037,6 +2304,7 @@ document.addEventListener('submit',async event=>{
   message('作業未儲存。'+e.message,true);
  }
 });
+window.setInterval?.(tickWork,1000);
 if(globalThis.location?.hash==='#masters') page='masters';
 render();
 </script>

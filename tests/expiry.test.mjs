@@ -406,3 +406,73 @@ test('完整範例的跨夜收貨與站前夜配可追溯，保留原成品庫�
   }
  }`);
 });
+
+run(`
+ function scheduleFixture() {
+  const db=seed(clock);
+  const args={code:'SF-RICE',line:'A',qty:1000,operator:'測試員',plannedAt:clock-59000,minutes:2};
+  const w=reserveWork(db,args,workPlan(db,args,clock),'甲',clock);
+  const lot=findLot(db,'DEMO-RM-001');
+  const act=(action,time=clock,reason='')=>changeWork(db,w.id,action,w.events.length,'乙',reason,time);
+  return {db,w,lot,args,act};
+ }
+`);
+test('排程預留不改帳面，試算與直接完工不能占用預留量，取消釋放',()=>{
+ run(`{
+  const {db,w,lot,args,act}=scheduleFixture();
+  assert(w.id==='WO-20261209-001'&&lot.lines.A===8000*SCALE,'工單及帳面');
+  const large={...args,qty:8000,expiry:today};
+  const calc=calculate(db,large,today);
+  assert(calc.rows[0].gap===1000*SCALE,'預留缺口');
+  let rejected=false;
+  try {finish(db,large,calc,clock)} catch(e){rejected=true;}
+  assert(rejected,'避免重複用料');
+  act('取消',clock,'改單');
+  assert(!calculate(db,large,today).shortages&&lot.lines.A===8000*SCALE,'解除預留');
+ }`);
+});
+test('同線衝突、實盤低於預留、配方異動及過期均攔截',()=>{
+ for(const [command,error] of [
+  ['workPlan(db,args,clock)',/重疊/],
+  [`postCount(db,{operator:'甲',reason:'盤虧',lines:[{...lot,location:'A',scale:SCALE,balance:lot.lines.A,actual:0}]},clock)`,/預留/],
+  ["item(db,args.code).output=2;act('開工')",/配方/],
+  ["lot.expiry=today;act('開工',tomorrow)",/效期/],
+  ["act('取消')",/原因/],
+  ["workPlan(db,{...args,minutes:0},clock)",/正整數/],
+  ["workPlan(db,{...args,plannedAt:clock-60000},clock)",/已過/]
+ ]) assert.throws(()=>run(`{const {db,lot,args,act}=scheduleFixture();${command}}`),error);
+});
+test('加工跨午夜、暫停及還原後可確認一次，半成品入線邊，保留開工時收貨關聯',()=>{
+ run(`{
+  const {db,w,lot,act}=scheduleFixture();
+  act('開工');
+  assert(lot.lines.A===7000*SCALE&&reservations(db,'A').size===0,'開工扣料');
+  act('暫停',clock+10000);
+  act('恢復',clock+70000);
+  db.receipts.push({key:lot.key,id:'LATER'});
+  const restored=JSON.parse(JSON.stringify(db)),saved=restored.schedules[0];
+  assert(workDue(saved)===clock+180000&&workStatus(saved,clock+179999)==='生產中','暫停不計時');
+  assert(workStatus(saved,clock+180000)==='待確認完工'&&workStatus(saved,clock+1080000)==='逾時未確認','倒數之後待確認');
+  const complete=t=>changeWork(restored,w.id,'確認完工',4,'乙','',t);
+  for(const offset of [179999,180000,181000]){
+   let done=false;
+   try { complete(clock+offset);done=true; } catch(e) {}
+   assert(done===(offset===180000),'提前或重複不得入庫');
+  }
+  const job=restored.jobs.at(-1);
+  assert(job.batch==='SF-RICE-20261210-A-001'&&job.order===w.id&&job.expiry===taiDate(tomorrow),'完工配號');
+  assert(!job.picks[0].receipts.includes('LATER')&&findLot(restored,job.batch).lines.A===1000*SCALE&&findLot(restored,lot.batch).lines.A===7000*SCALE,'扣料一次');
+ }`);
+});
+test('加工中不可直接完工或重複開工，取消在製品不回庫',()=>{
+ run(`{
+  const {db,w,lot,args,act}=scheduleFixture();
+  const count=db.jobs.length;
+  act('開工');
+  let blocked=0;
+  try {finish(db,{...args,expiry:today},calculate(db,args,today),clock);} catch(e){blocked++;}
+  try {changeWork(db,w.id,'開工',1,'甲','',clock);} catch(e){blocked++;}
+  act('取消',clock,'全批報廢');
+  assert(blocked===2&&db.jobs.length===count&&lot.lines.A===7000*SCALE&&w.state==='cancelled','報廢處理');
+ }`);
+});
